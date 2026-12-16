@@ -120,7 +120,9 @@ export const IncomeExpenseSection: React.FC<IncomeExpenseSectionProps> = ({
                 Yönetim Tarafından İşlenen Tahsilat ve Ek Gelirler
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                16 Aralık sonrası sisteme girilen tüm tahsilat ve gelir hareketleri
+                {ledger.siteConfig.fiscalYear === 2026
+                  ? '16 Aralık sonrası sisteme girilen tüm tahsilat ve gelir hareketleri'
+                  : `${ledger.siteConfig.fiscalYear} mali yılı içinde sisteme girilen tüm tahsilat ve gelir hareketleri`}
               </p>
             </div>
             <span className="text-xs text-slate-600 font-mono tabular-nums">
@@ -130,7 +132,9 @@ export const IncomeExpenseSection: React.FC<IncomeExpenseSectionProps> = ({
 
           {ledger.payments.length === 0 ? (
             <div className="py-8 text-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-lg px-4">
-              Henüz yeni tahsilat hareketi girilmedi. Mevcut tablo 16 Aralık başlangıç kayıtlarını göstermektedir.
+              {ledger.siteConfig.fiscalYear === 2026
+                ? 'Henüz yeni tahsilat hareketi girilmedi. Mevcut tablo 16 Aralık başlangıç kayıtlarını göstermektedir.'
+                : `${ledger.siteConfig.fiscalYear} mali yılı için henüz yeni tahsilat hareketi girilmedi.`}
             </div>
           ) : (
             <>

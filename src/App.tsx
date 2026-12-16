@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Archive,
   ArrowDownToLine,
   BarChart3,
   Building2,
@@ -14,13 +15,14 @@ import {
   X,
 } from 'lucide-react';
 import { AdminSection } from './components/AdminSection';
+import { ArchiveSection } from './components/ArchiveSection';
 import { DebtsSection } from './components/DebtsSection';
 import { IncomeExpenseSection } from './components/IncomeExpenseSection';
 import { LoginScreen } from './components/LoginScreen';
 import { OverviewSection } from './components/OverviewSection';
 import type { AuthStatus, ComputedLedger, IncomeType, SiteConfig, UserRole } from './types';
 
-type TabId = 'overview' | 'debts' | 'income' | 'expense' | 'admin';
+type TabId = 'overview' | 'debts' | 'income' | 'expense' | 'archive' | 'admin';
 
 export default function App() {
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
@@ -289,6 +291,7 @@ export default function App() {
     }
     const data = (await res.json()) as {
       siteConfig?: SiteConfig;
+      rolledOverFromYear?: number | null;
       authStatus?: AuthStatus;
       ledger?: ComputedLedger;
       error?: string;
@@ -301,7 +304,67 @@ export default function App() {
       setAuthStatus(data.authStatus);
       setAdminAuthDetails(data.authStatus);
     }
-    return data.siteConfig;
+    return {
+      siteConfig: data.siteConfig,
+      rolledOverFromYear: data.rolledOverFromYear ?? null,
+    };
+  };
+
+  const handleExportBackup = async () => {
+    if (!token || role !== 'admin') return;
+    const res = await fetch('/api/backup/export', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.status === 401) {
+      handleLogout();
+      return;
+    }
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Orhangazi_Gurses_Sitesi_Yedek_${activeFiscalYear}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportBackup = async (file: File) => {
+    if (!token || role !== 'admin') throw new Error('Yetki bulunamadı.');
+    const rawText = await file.text();
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      throw new Error('Seçilen dosya geçerli bir JSON yedek dosyası değil.');
+    }
+    const res = await fetch('/api/backup/import', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(parsed),
+    });
+    if (res.status === 401) {
+      handleLogout();
+      throw new Error('Oturum süresi doldu.');
+    }
+    const data = (await res.json()) as {
+      ledger?: ComputedLedger;
+      authStatus?: AuthStatus;
+      error?: string;
+    };
+    if (!res.ok || !data.ledger) {
+      throw new Error(data.error || 'Yedek dosyası içe aktarılamadı.');
+    }
+    setLedger(data.ledger);
+    if (data.authStatus) {
+      setAuthStatus(data.authStatus);
+      setAdminAuthDetails(data.authStatus);
+    }
   };
 
   if (statusError) {
@@ -358,6 +421,22 @@ export default function App() {
       shortLabel: 'Giderler',
       icon: <Receipt className="w-4 h-4 shrink-0" />,
     },
+    ...((ledger?.archives.length ?? 0) > 0
+      ? [
+          {
+            id: 'archive' as TabId,
+            label:
+              ledger!.archives.length === 1
+                ? `${ledger!.archives[0].fiscalYear} Arşivi`
+                : `Arşiv (${ledger!.archives.length})`,
+            shortLabel:
+              ledger!.archives.length === 1
+                ? `${ledger!.archives[0].fiscalYear} Arşivi`
+                : 'Arşiv',
+            icon: <Archive className="w-4 h-4 shrink-0" />,
+          },
+        ]
+      : []),
     ...(role === 'admin'
       ? [
           {
@@ -640,6 +719,14 @@ export default function App() {
                   onDeleteExpense={handleDeleteExpense}
                 />
               )}
+              {activeTab === 'archive' && (
+                <ArchiveSection
+                  archives={ledger.archives}
+                  role={role}
+                  token={token}
+                  onUnauthorized={handleLogout}
+                />
+              )}
               {activeTab === 'admin' && role === 'admin' && (
                 <AdminSection
                   ledger={ledger}
@@ -650,6 +737,8 @@ export default function App() {
                   onDeletePayment={handleDeletePayment}
                   onDeleteExpense={handleDeleteExpense}
                   onDownloadExcel={handleDownloadExcel}
+                  onExportBackup={handleExportBackup}
+                  onImportBackup={handleImportBackup}
                   onUpdatePasscodes={handleUpdatePasscodes}
                   onUpdateSiteConfig={handleUpdateSiteConfig}
                   downloadingExcel={downloadingExcel}

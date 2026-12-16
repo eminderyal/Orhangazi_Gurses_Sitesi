@@ -2,10 +2,11 @@ import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import {
   getAuthSetting,
+  getAuthSettingsBatch,
   getSiteConfig,
+  hasPersistentCloudStore,
   isEphemeralRuntime,
-  runAuthSetupTransaction,
-  setAuthSetting,
+  setAuthSettingsBatch,
   type SiteConfig,
 } from './db.ts';
 
@@ -81,19 +82,21 @@ function timingSafeTextMatch(input: string, expected: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
-export function getAuthStatus(): {
+export async function getAuthStatus(): Promise<{
   needsSetup: boolean;
   adminConfigured: boolean;
   residentConfigured: boolean;
   adminEnvManaged: boolean;
   residentEnvManaged: boolean;
   ephemeralRuntime: boolean;
+  cloudStoreActive: boolean;
   siteConfig: SiteConfig;
-} {
+}> {
   const adminEnv = Boolean(process.env.ADMIN_PASSCODE?.trim());
   const residentEnv = Boolean(process.env.RESIDENT_PASSCODE?.trim());
-  const adminDb = Boolean(getAuthSetting('admin_hash'));
-  const residentDb = Boolean(getAuthSetting('resident_hash'));
+  const settings = await getAuthSettingsBatch();
+  const adminDb = Boolean(settings.admin_hash);
+  const residentDb = Boolean(settings.resident_hash);
 
   const adminConfigured = adminEnv || adminDb;
   const residentConfigured = residentEnv || residentDb;
@@ -105,11 +108,15 @@ export function getAuthStatus(): {
     adminEnvManaged: adminEnv,
     residentEnvManaged: residentEnv,
     ephemeralRuntime: isEphemeralRuntime(),
-    siteConfig: getSiteConfig(),
+    cloudStoreActive: hasPersistentCloudStore(),
+    siteConfig: await getSiteConfig(),
   };
 }
 
-export function setupInitialPasscodes(adminPasscode: string, residentPasscode: string): { ok: true } | { ok: false; error: string; status: number } {
+export async function setupInitialPasscodes(
+  adminPasscode: string,
+  residentPasscode: string,
+): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
   if (adminPasscode.length < 6) {
     return { ok: false, error: 'Yönetim şifresi en az 6 karakter olmalıdır.', status: 400 };
   }
@@ -120,22 +127,24 @@ export function setupInitialPasscodes(adminPasscode: string, residentPasscode: s
     return { ok: false, error: 'Yönetim şifresi ile site sakini şifresi aynı olamaz.', status: 400 };
   }
 
-  return runAuthSetupTransaction(() => {
-    const status = getAuthStatus();
-    if (!status.needsSetup) {
-      return { ok: false as const, error: 'İlk kurulum zaten tamamlanmış.', status: 409 };
-    }
-    if (!status.adminConfigured) {
-      setAuthSetting('admin_hash', hashPasscode(adminPasscode));
-    }
-    if (!status.residentConfigured) {
-      setAuthSetting('resident_hash', hashPasscode(residentPasscode));
-    }
-    return { ok: true as const };
-  });
+  const status = await getAuthStatus();
+  if (!status.needsSetup) {
+    return { ok: false as const, error: 'İlk kurulum zaten tamamlanmış.', status: 409 };
+  }
+  const updates: Record<string, string> = {};
+  if (!status.adminConfigured) {
+    updates.admin_hash = hashPasscode(adminPasscode);
+  }
+  if (!status.residentConfigured) {
+    updates.resident_hash = hashPasscode(residentPasscode);
+  }
+  if (Object.keys(updates).length > 0) {
+    await setAuthSettingsBatch(updates);
+  }
+  return { ok: true as const };
 }
 
-export function verifyRolePasscode(role: UserRole, passcode: string): boolean {
+export async function verifyRolePasscode(role: UserRole, passcode: string): Promise<boolean> {
   if (!passcode) return false;
 
   if (role === 'admin') {
@@ -143,7 +152,7 @@ export function verifyRolePasscode(role: UserRole, passcode: string): boolean {
     if (envPass) {
       return timingSafeTextMatch(passcode, envPass);
     }
-    const dbHash = getAuthSetting('admin_hash');
+    const dbHash = await getAuthSetting('admin_hash');
     return dbHash ? verifyScryptHash(passcode, dbHash) : false;
   }
 
@@ -151,7 +160,7 @@ export function verifyRolePasscode(role: UserRole, passcode: string): boolean {
   if (envResidentPass) {
     return timingSafeTextMatch(passcode, envResidentPass);
   }
-  const dbResidentHash = getAuthSetting('resident_hash');
+  const dbResidentHash = await getAuthSetting('resident_hash');
   return dbResidentHash ? verifyScryptHash(passcode, dbResidentHash) : false;
 }
 
@@ -176,7 +185,10 @@ export function verifySessionToken(token: string): AuthSession | null {
   const [encodedPayload, sig] = parts;
   if (!encodedPayload || !sig) return null;
 
-  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(encodedPayload).digest('base64url');
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(encodedPayload)
+    .digest('base64url');
   const sigBuf = Buffer.from(sig);
   const expectedBuf = Buffer.from(expectedSig);
   if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
@@ -184,7 +196,9 @@ export function verifySessionToken(token: string): AuthSession | null {
   }
 
   try {
-    const payload = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as AuthSession;
+    const payload = JSON.parse(
+      Buffer.from(encodedPayload, 'base64url').toString('utf8'),
+    ) as AuthSession;
     if (payload.role !== 'admin' && payload.role !== 'resident') return null;
     if (typeof payload.exp !== 'number' || payload.exp < Math.floor(Date.now() / 1000)) return null;
     return payload;

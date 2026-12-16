@@ -2,11 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
   CheckCircle2,
+  Download,
   FileSpreadsheet,
   KeyRound,
   PlusCircle,
   Receipt,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import type { AuthStatus, ComputedLedger, IncomeType, SiteConfig } from '../types';
 import { formatCurrency, getIncomeTypeLabel } from '../utils/format';
@@ -35,6 +37,8 @@ interface AdminSectionProps {
   onDeletePayment: (id: number) => Promise<void>;
   onDeleteExpense: (id: number) => Promise<void>;
   onDownloadExcel: () => Promise<void>;
+  onExportBackup: () => Promise<void>;
+  onImportBackup: (file: File) => Promise<void>;
   onUpdatePasscodes: (payload: {
     currentAdminPasscode: string;
     newResidentPasscode?: string;
@@ -45,7 +49,7 @@ interface AdminSectionProps {
     januaryDue: number;
     regularMonthDue: number;
     periodNote: string;
-  }) => Promise<SiteConfig>;
+  }) => Promise<{ siteConfig: SiteConfig; rolledOverFromYear: number | null }>;
   downloadingExcel: boolean;
 }
 
@@ -75,10 +79,14 @@ export const AdminSection: React.FC<AdminSectionProps> = ({
   onDeletePayment,
   onDeleteExpense,
   onDownloadExcel,
+  onExportBackup,
+  onImportBackup,
   onUpdatePasscodes,
   onUpdateSiteConfig,
   downloadingExcel,
 }) => {
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupFeedback, setBackupFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [incomeType, setIncomeType] = useState<IncomeType>('aidat');
   const [unitId, setUnitId] = useState<string>(preselectedUnitId || 'A-1');
   const [payAmount, setPayAmount] = useState<string>('');
@@ -280,7 +288,7 @@ export const AdminSection: React.FC<AdminSectionProps> = ({
 
     setCfgBusy(true);
     try {
-      const saved = await onUpdateSiteConfig({
+      const result = await onUpdateSiteConfig({
         fiscalYear,
         januaryDue,
         regularMonthDue,
@@ -288,7 +296,10 @@ export const AdminSection: React.FC<AdminSectionProps> = ({
       });
       setCfgFeedback({
         type: 'ok',
-        text: `${saved.fiscalYear} mali yılı ve yıllık ${formatCurrency(saved.annualDue)} aidat tarifesi kaydedildi; karşılama sayfası otomatik güncellendi.`,
+        text:
+          result.rolledOverFromYear !== null
+            ? `${result.rolledOverFromYear} yılı tüm kayıtlarıyla Arşiv sekmesine aktarıldı ve sistem ${result.siteConfig.fiscalYear} mali yılına geçirildi.`
+            : `${result.siteConfig.fiscalYear} mali yılı ve yıllık ${formatCurrency(result.siteConfig.annualDue)} aidat tarifesi kaydedildi; karşılama sayfası otomatik güncellendi.`,
       });
     } catch (err) {
       setCfgFeedback({
@@ -300,6 +311,28 @@ export const AdminSection: React.FC<AdminSectionProps> = ({
     }
   };
 
+  const handleBackupFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBackupFeedback(null);
+    setBackupBusy(true);
+    try {
+      await onImportBackup(file);
+      setBackupFeedback({
+        type: 'ok',
+        text: 'Yedek dosyası başarıyla geri yüklendi; aktif yıl ve arşiv kayıtları güncellendi.',
+      });
+    } catch (err) {
+      setBackupFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Yedek dosyası içe aktarılamadı.',
+      });
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
   const previewJanDue = Number(cfgJanuaryDue.replace(',', '.'));
   const previewRegDue = Number(cfgRegularDue.replace(',', '.'));
   const previewAnnualDue =
@@ -307,35 +340,91 @@ export const AdminSection: React.FC<AdminSectionProps> = ({
       ? previewJanDue + previewRegDue * 11
       : ledger.siteConfig.annualDue;
 
+  const parsedTargetYear = Math.trunc(Number(cfgFiscalYear));
+  const isYearRollover =
+    Number.isInteger(parsedTargetYear) && parsedTargetYear > ledger.siteConfig.fiscalYear;
+
   const activeMonthDue =
     payMonth === 0 ? ledger.siteConfig.januaryDue : ledger.siteConfig.regularMonthDue;
 
   return (
     <div className="space-y-5 sm:space-y-6">
       {authStatus?.ephemeralRuntime && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs text-amber-900 leading-relaxed">
-          Bu uygulama şu anda Vercel sunucusuz (geçici dosya sistemi) üzerinde çalışmaktadır. Yeni eklenen kayıtları kalıcı tutmak için işlemden sonra <span className="font-semibold">.xlsx</span> raporunuzu indirmeniz ve kalıcı şifreler için Vercel ortam değişkenlerine <span className="font-mono">ADMIN_PASSCODE</span> ile <span className="font-mono">RESIDENT_PASSCODE</span> eklemeniz önerilir.
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 sm:p-5 text-xs text-amber-950 space-y-2 leading-relaxed">
+          <div className="font-semibold text-sm text-amber-900">
+            Vercel Kalıcı Veritabanı Kurulumu (Önerilen)
+          </div>
+          <p>
+            Şu anda Vercel geçici dosya sistemi (<span className="font-mono">/tmp</span>) kullanılıyor. Eklediğiniz tahsilat, harcama, yeni mali yıl ve arşiv kayıtlarının sunucu yeniden başlasa bile kalıcı saklanması için Vercel panelinde 2 adımlık bağlantıyı yapabilirsiniz:
+          </p>
+          <ol className="list-decimal list-inside space-y-1 text-amber-900">
+            <li>
+              Vercel projenizde <span className="font-semibold">Storage → Browse Marketplace → Upstash for Redis</span> veritabanı oluşturup projenize bağlayın (<span className="font-mono">KV_REST_API_URL</span> ve <span className="font-mono">KV_REST_API_TOKEN</span> otomatik tanımlanır).
+            </li>
+            <li>
+              <span className="font-semibold">Settings → Environment Variables</span> bölümüne <span className="font-mono">ADMIN_PASSCODE</span>, <span className="font-mono">RESIDENT_PASSCODE</span> ve <span className="font-mono">SESSION_SECRET</span> ekleyip <span className="font-semibold">Redeploy</span> yapın.
+            </li>
+          </ol>
         </div>
       )}
 
-      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h2 className="text-base sm:text-lg font-semibold text-slate-900">
-            Çoklu Sayfa Excel (.xlsx) Raporu
-          </h2>
-          <p className="mt-1 text-xs text-slate-600 leading-relaxed max-w-2xl">
-            Güncel tüm daire bakiyelerini, daire bazında aylık ödemeleri, aylık gelir-gider tablosunu, harcama kalemlerini ve tahsilat hareketlerini 6 ayrı çalışma sayfası halinde Excel dosyası olarak indirin.
-          </p>
+      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h2 className="text-base sm:text-lg font-semibold text-slate-900">
+              Excel (.xlsx) Raporu ve Tam Yedekleme
+            </h2>
+            <p className="mt-1 text-xs text-slate-600 leading-relaxed max-w-2xl">
+              Tüm daire bakiyelerini, aylık ödeme çizelgesini, gelir-gider tablolarını ve tahsilat hareketlerini 6 çalışma sayfası halinde Excel olarak indirin veya tüm veritabanının (.json) yedeğini alın.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onDownloadExcel}
+              disabled={downloadingExcel}
+              className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#007A72] hover:bg-[#00645d] disabled:opacity-60 text-white text-sm font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
+              <span>{downloadingExcel ? 'Excel Hazırlanıyor...' : 'Raporu .xlsx İndir'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onExportBackup}
+              className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Tam Yedek (.json)</span>
+            </button>
+
+            <label className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap">
+              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{backupBusy ? 'Yükleniyor...' : 'Yedek Yükle (.json)'}</span>
+              <input
+                type="file"
+                accept="application/json,.json"
+                disabled={backupBusy}
+                onChange={handleBackupFileChange}
+                className="sr-only"
+              />
+            </label>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={onDownloadExcel}
-          disabled={downloadingExcel}
-          className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#007A72] hover:bg-[#00645d] disabled:opacity-60 text-white text-sm font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
-          <span>{downloadingExcel ? 'Excel Hazırlanıyor...' : 'Raporu .xlsx İndir'}</span>
-        </button>
+
+        {backupFeedback && (
+          <div
+            role="status"
+            className={`p-3 rounded-lg text-xs flex items-center gap-2 ${
+              backupFeedback.type === 'ok'
+                ? 'bg-teal-50 border border-teal-200 text-teal-800'
+                : 'bg-red-50 border border-red-200 text-red-700'
+            }`}
+          >
+            {backupFeedback.type === 'ok' && <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />}
+            <span>{backupFeedback.text}</span>
+          </div>
+        )}
       </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6 items-start">
@@ -883,12 +972,23 @@ export const AdminSection: React.FC<AdminSectionProps> = ({
               <input
                 id="cfg-fiscal-year"
                 type="number"
-                min={2020}
+                min={ledger.siteConfig.fiscalYear}
                 max={2099}
                 step={1}
                 inputMode="numeric"
                 value={cfgFiscalYear}
-                onChange={(e) => setCfgFiscalYear(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setCfgFiscalYear(val);
+                  const nextYr = Math.trunc(Number(val));
+                  if (Number.isInteger(nextYr) && nextYr > ledger.siteConfig.fiscalYear) {
+                    setCfgPeriodNote(
+                      `1 Ocak – 31 Aralık ${nextYr} · Aylık aidat tarifesi üzerinden hesaplanmıştır.`,
+                    );
+                  } else if (nextYr === ledger.siteConfig.fiscalYear) {
+                    setCfgPeriodNote(ledger.siteConfig.periodNote);
+                  }
+                }}
                 className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#007A72]"
                 required
               />
@@ -939,11 +1039,20 @@ export const AdminSection: React.FC<AdminSectionProps> = ({
               maxLength={200}
               value={cfgPeriodNote}
               onChange={(e) => setCfgPeriodNote(e.target.value)}
-              placeholder="Örn. Ocak–16 Aralık dönemi tam kayıt"
+              placeholder="Örn. 1 Ocak – 31 Aralık 2027 · Aylık aidat tarifesi"
               className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#007A72]"
               required
             />
           </div>
+
+          {isYearRollover && (
+            <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
+              <span className="font-semibold">
+                Yeni Mali Yıl Geçişi ({ledger.siteConfig.fiscalYear} → {parsedTargetYear}):
+              </span>{' '}
+              Kaydettiğinizde {ledger.siteConfig.fiscalYear} yılının tüm ödeme, harcama ve daire kayıtları ayrı bir <span className="font-semibold">{ledger.siteConfig.fiscalYear} Arşivi</span> sekmesine kaydedilir. Mevcut kasa bakiyesi ({formatCurrency(ledger.summary.cashLedgerBalance)}) ve dairelerin kalan borç/fazla ödemeleri {parsedTargetYear} yılına devredilerek yeni dönem başlatılır.
+            </div>
+          )}
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex-1">
@@ -966,7 +1075,11 @@ export const AdminSection: React.FC<AdminSectionProps> = ({
               disabled={cfgBusy}
               className="w-full sm:w-auto min-h-[44px] px-4 py-2 bg-[#007A72] hover:bg-[#00645d] disabled:opacity-60 text-white text-sm font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
-              {cfgBusy ? 'Kaydediliyor...' : 'Yıl ve Tarifeyi Güncelle'}
+              {cfgBusy
+                ? 'Kaydediliyor...'
+                : isYearRollover
+                  ? `${ledger.siteConfig.fiscalYear} Yılını Arşivle ve ${parsedTargetYear} Yılına Geç`
+                  : 'Yıl ve Tarifeyi Güncelle'}
             </button>
           </div>
         </form>

@@ -17,6 +17,7 @@ export interface AuthStatus {
   adminEnvManaged: boolean;
   residentEnvManaged: boolean;
   ephemeralRuntime?: boolean;
+  cloudStoreActive?: boolean;
   siteConfig?: SiteConfig;
 }
 
@@ -91,6 +92,23 @@ export interface BlockSummary {
   totalPaid: number;
 }
 
+export interface ArchiveMeta {
+  fiscalYear: number;
+  archivedAt: string;
+  siteConfig: SiteConfig;
+  summary: {
+    totalIncome: number;
+    totalAidatIncome: number;
+    totalRentIncome: number;
+    totalOtherIncome: number;
+    totalExpense: number;
+    bankBalance: number;
+    cashLedgerBalance: number;
+    totalReceivableDebt: number;
+    totalOverpaymentCredit: number;
+  };
+}
+
 export interface ComputedLedger {
   siteConfig: SiteConfig;
   openingBalance: number;
@@ -111,4 +129,11 @@ export interface ComputedLedger {
   months: ComputedMonth[];
   payments: PaymentRecord[];
   expenses: ExpenseRecord[];
+  archives: ArchiveMeta[];
+}
+
+export interface ArchivedFiscalYear {
+  fiscalYear: number;
+  archivedAt: string;
+  ledger: ComputedLedger;
 }

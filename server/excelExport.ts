@@ -225,7 +225,7 @@ export async function buildLedgerWorkbookBuffer(ledger: ComputedLedger): Promise
   const mxHead = matrixSheet.addRow([
     'Daire',
     'Ad Soyad',
-    '16 Aralık Baz',
+    year === 2026 ? '16 Aralık Baz' : 'Başlangıç Baz',
     ...monthNames,
     'Toplam Ödenen',
     'Kalan Borç',

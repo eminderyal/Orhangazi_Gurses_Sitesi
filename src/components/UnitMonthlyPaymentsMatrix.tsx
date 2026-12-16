@@ -5,7 +5,8 @@ import { formatCurrency } from '../utils/format';
 
 interface UnitMonthlyPaymentsMatrixProps {
   ledger: ComputedLedger;
-  onQuickAddMonthlyPayment: (payload: {
+  readOnly?: boolean;
+  onQuickAddMonthlyPayment?: (payload: {
     incomeType: IncomeType;
     unitId: string | null;
     amount: number;
@@ -26,6 +27,7 @@ function todayIso(): string {
 
 export const UnitMonthlyPaymentsMatrix: React.FC<UnitMonthlyPaymentsMatrixProps> = ({
   ledger,
+  readOnly = false,
   onQuickAddMonthlyPayment,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -64,7 +66,7 @@ export const UnitMonthlyPaymentsMatrix: React.FC<UnitMonthlyPaymentsMatrixProps>
   }, [filteredUnits]);
 
   const openQuickEntry = (unit: ComputedUnit, monthIndex: number) => {
-    if (unit.isExempt) return;
+    if (readOnly || !onQuickAddMonthlyPayment || unit.isExempt) return;
     const defaultDue =
       monthIndex === 0 ? ledger.siteConfig.januaryDue : ledger.siteConfig.regularMonthDue;
     setEditingCell({ unit, monthIndex });
@@ -75,7 +77,7 @@ export const UnitMonthlyPaymentsMatrix: React.FC<UnitMonthlyPaymentsMatrixProps>
 
   const handleQuickSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingCell) return;
+    if (!editingCell || readOnly || !onQuickAddMonthlyPayment) return;
     setQuickFeedback(null);
 
     const parsed = Number(quickAmount.replace(',', '.'));
@@ -119,7 +121,9 @@ export const UnitMonthlyPaymentsMatrix: React.FC<UnitMonthlyPaymentsMatrixProps>
             Daire Bazında Aylık Ödeme Çizelgesi ({ledger.siteConfig.fiscalYear})
           </h2>
           <p className="mt-1 text-xs text-slate-500 leading-relaxed max-w-3xl">
-            Tüm dairelerin ay bazlı tahsilatlarını gösterir. 16 Aralık başlangıç raporundaki toplu ödemeler &ldquo;16 Ara Baz&rdquo; sütununda yer alır; panelden girilen ödemeler ilgili ay hücresine işlenir. Hızlı ödeme eklemek için herhangi bir ay hücresine tıklayın.
+            {readOnly
+              ? `${ledger.siteConfig.fiscalYear} yılına ait arşivlenmiş daire bazlı aylık tahsilat kayıtları (salt okunur).`
+              : 'Tüm dairelerin ay bazlı tahsilatlarını gösterir. Rapor devir/başlangıç ödemeleri “Baz” sütununda yer alır; panelden girilen ödemeler ilgili ay hücresine işlenir. Hızlı ödeme eklemek için herhangi bir ay hücresine tıklayın.'}
           </p>
         </div>
         <span className="text-xs font-mono tabular-nums text-slate-600 shrink-0">
@@ -347,6 +351,14 @@ export const UnitMonthlyPaymentsMatrix: React.FC<UnitMonthlyPaymentsMatrixProps>
                   <td key={mIdx} className="py-1 px-1 text-right">
                     {u.isExempt ? (
                       <span className="text-slate-300">—</span>
+                    ) : readOnly ? (
+                      <span
+                        className={`inline-block w-full py-1 px-1.5 rounded text-right ${
+                          paid > 0 ? 'bg-teal-50 text-teal-800 font-semibold' : 'text-slate-400'
+                        }`}
+                      >
+                        {paid > 0 ? paid.toLocaleString('tr-TR') : '·'}
+                      </span>
                     ) : (
                       <button
                         type="button"
