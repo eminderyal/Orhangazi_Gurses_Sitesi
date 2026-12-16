@@ -8,6 +8,7 @@ export interface AuthStatus {
   residentConfigured: boolean;
   adminEnvManaged: boolean;
   residentEnvManaged: boolean;
+  ephemeralRuntime?: boolean;
 }
 
 export interface ComputedUnit {

@@ -1,6 +1,11 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
-import { db, getAuthSetting, setAuthSetting } from './db.ts';
+import {
+  getAuthSetting,
+  isEphemeralRuntime,
+  runAuthSetupTransaction,
+  setAuthSetting,
+} from './db.ts';
 
 export type UserRole = 'resident' | 'admin';
 
@@ -80,6 +85,7 @@ export function getAuthStatus(): {
   residentConfigured: boolean;
   adminEnvManaged: boolean;
   residentEnvManaged: boolean;
+  ephemeralRuntime: boolean;
 } {
   const adminEnv = Boolean(process.env.ADMIN_PASSCODE?.trim());
   const residentEnv = Boolean(process.env.RESIDENT_PASSCODE?.trim());
@@ -95,6 +101,7 @@ export function getAuthStatus(): {
     residentConfigured,
     adminEnvManaged: adminEnv,
     residentEnvManaged: residentEnv,
+    ephemeralRuntime: isEphemeralRuntime(),
   };
 }
 
@@ -109,7 +116,7 @@ export function setupInitialPasscodes(adminPasscode: string, residentPasscode: s
     return { ok: false, error: 'Yönetim şifresi ile site sakini şifresi aynı olamaz.', status: 400 };
   }
 
-  const setupTx = db.transaction(() => {
+  return runAuthSetupTransaction(() => {
     const status = getAuthStatus();
     if (!status.needsSetup) {
       return { ok: false as const, error: 'İlk kurulum zaten tamamlanmış.', status: 409 };
@@ -122,8 +129,6 @@ export function setupInitialPasscodes(adminPasscode: string, residentPasscode: s
     }
     return { ok: true as const };
   });
-
-  return setupTx();
 }
 
 export function verifyRolePasscode(role: UserRole, passcode: string): boolean {

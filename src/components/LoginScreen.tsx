@@ -12,7 +12,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authStatus, onAuthenti
   const [passcode, setPasscode] = useState('');
   const [showPasscode, setShowPasscode] = useState(false);
 
-  // First-run setup fields
   const [setupAdminPass, setSetupAdminPass] = useState('');
   const [setupResidentPass, setSetupResidentPass] = useState('');
   const [showSetupPass, setShowSetupPass] = useState(false);
@@ -86,63 +85,69 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authStatus, onAuthenti
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-between">
-      <header className="bg-white border-b border-slate-200 px-6 py-4">
-        <div className="max-w-5xl mx-auto flex items-center justify-between gap-8">
-          <div className="flex items-center gap-2.5">
+      <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 sm:py-4">
+        <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
             <Building2 className="w-5 h-5 text-[#0F2D40] shrink-0" aria-hidden="true" />
-            <span className="font-semibold text-slate-900 tracking-tight whitespace-nowrap shrink-0">
+            <span className="font-semibold text-sm sm:text-base text-slate-900 tracking-tight truncate">
               Orhangazi Gürses Sitesi
             </span>
           </div>
           <span className="text-xs text-slate-500 whitespace-nowrap shrink-0">
-            2026 Mali Şeffaflık Portalı
+            <span className="hidden sm:inline">2026 Mali Şeffaflık Portalı</span>
+            <span className="sm:hidden">2026 Portal</span>
           </span>
         </div>
       </header>
 
-      <main className="flex-1 flex items-center justify-center px-4 py-10">
+      <main className="flex-1 flex items-center justify-center px-3 sm:px-4 py-6 sm:py-10">
         <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="lg:col-span-5 bg-[#0F2D40] text-white p-8 flex flex-col justify-between">
+          <div className="lg:col-span-5 bg-[#0F2D40] text-white p-6 sm:p-8 flex flex-col justify-between">
             <div>
               <p className="text-xs text-teal-200/90 font-medium tracking-wide">
                 A, B, C, D, E Blokları · 58 Daire
               </p>
-              <h1 className="mt-3 text-2xl font-semibold leading-snug text-balance">
+              <h1 className="mt-2.5 text-xl sm:text-2xl font-semibold leading-snug text-balance">
                 2026 Mali Durum ve Aidat Takip Portalı
               </h1>
-              <p className="mt-4 text-sm text-slate-200 leading-relaxed">
+              <p className="mt-3 text-sm text-slate-200 leading-relaxed">
                 Site sakinleri ortak şifre ile giriş yaparak daire bazlı borç, alacak ve aylık gelir-gider dökümünü inceleyebilir. Site yönetimi tahsilat ve harcama kayıtlarını güncelleyip Excel raporu alabilir.
               </p>
             </div>
 
-            <div className="mt-8 pt-6 border-t border-white/15 space-y-2 text-xs text-slate-300">
-              <div className="flex items-center justify-between">
+            <div className="mt-6 sm:mt-8 pt-5 border-t border-white/15 space-y-2 text-xs text-slate-300">
+              <div className="flex items-center justify-between gap-2">
                 <span>Dönem Kapsamı</span>
                 <span className="font-mono text-white">2026 Yılı</span>
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span>Aidat Tarifesi</span>
-                <span className="font-mono text-white">Ocak 300 ₺ · Diğer 400 ₺</span>
+                <span className="font-mono text-white text-right">Ocak 300 ₺ · Diğer 400 ₺</span>
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span>Yıllık Yükümlülük</span>
                 <span className="font-mono text-white">4.700,00 ₺</span>
               </div>
             </div>
           </div>
 
-          <div className="lg:col-span-7 p-8 sm:p-10">
+          <div className="lg:col-span-7 p-5 sm:p-8 lg:p-10">
             {authStatus.needsSetup ? (
               <div>
                 <div className="flex items-center gap-2 text-[#0F2D40]">
-                  <ShieldCheck className="w-5 h-5" aria-hidden="true" />
-                  <h2 className="text-xl font-semibold">İlk Kurulum Şifrelerini Belirleyin</h2>
+                  <ShieldCheck className="w-5 h-5 shrink-0" aria-hidden="true" />
+                  <h2 className="text-lg sm:text-xl font-semibold">İlk Kurulum Şifrelerini Belirleyin</h2>
                 </div>
                 <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                  Portal henüz yapılandırılmamış. İlk girişte yönetim paneli ve site sakinleri için iki ayrı erişim şifresi tanımlayın. Bu işlem tek seferliktir; sonrasında yönetim panelinden güncellenebilir.
+                  Portal henüz yapılandırılmamış. İlk girişte yönetim paneli ve site sakinleri için iki ayrı erişim şifresi tanımlayın.
                 </p>
+                {authStatus.ephemeralRuntime && (
+                  <p className="mt-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3 leading-relaxed">
+                    Sunucusuz ortamda şifrelerin kalıcı olması için Vercel ayarlarından <span className="font-mono">ADMIN_PASSCODE</span> ve <span className="font-mono">RESIDENT_PASSCODE</span> ortam değişkenlerini eklemeniz önerilir.
+                  </p>
+                )}
 
-                <form onSubmit={handleSetup} className="mt-6 space-y-4">
+                <form onSubmit={handleSetup} className="mt-5 space-y-4">
                   {!authStatus.adminConfigured && (
                     <div>
                       <label htmlFor="setup-admin-pass" className="block text-sm font-medium text-slate-700 mb-1.5">
@@ -155,14 +160,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authStatus, onAuthenti
                           value={setupAdminPass}
                           onChange={(e) => setSetupAdminPass(e.target.value)}
                           placeholder="Yönetim şifresi belirleyin"
-                          className="w-full px-3.5 py-2.5 pr-10 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#007A72] focus:border-[#007A72]"
+                          className="w-full min-h-[44px] px-3.5 py-2.5 pr-11 text-base sm:text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#007A72] focus:border-[#007A72]"
                           autoComplete="new-password"
                           required
                         />
                         <button
                           type="button"
                           onClick={() => setShowSetupPass((v) => !v)}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-700"
+                          className="absolute right-0 top-0 h-full min-w-[44px] flex items-center justify-center text-slate-500 hover:text-slate-700"
                           aria-label={showSetupPass ? 'Şifreyi gizle' : 'Şifreyi göster'}
                         >
                           {showSetupPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -182,7 +187,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authStatus, onAuthenti
                         value={setupResidentPass}
                         onChange={(e) => setSetupResidentPass(e.target.value)}
                         placeholder="Tüm dairelerle paylaşılacak ortak şifre"
-                        className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#007A72] focus:border-[#007A72]"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#007A72] focus:border-[#007A72]"
                         autoComplete="new-password"
                         required
                       />
@@ -198,7 +203,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authStatus, onAuthenti
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="w-full py-2.5 px-4 bg-[#0F2D40] hover:bg-[#163d56] disabled:opacity-60 text-white text-sm font-medium rounded-lg transition-colors cursor-pointer"
+                    className="w-full min-h-[44px] py-2.5 px-4 bg-[#0F2D40] hover:bg-[#163d56] disabled:opacity-60 text-white text-sm font-medium rounded-lg transition-colors cursor-pointer"
                   >
                     {submitting ? 'Kurulum Kaydediliyor...' : 'Şifreleri Kaydet ve Yönetim Paneline Gir'}
                   </button>
@@ -206,12 +211,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authStatus, onAuthenti
               </div>
             ) : (
               <div>
-                <h2 className="text-xl font-semibold text-slate-900">Portala Giriş Yap</h2>
-                <p className="mt-1.5 text-sm text-slate-600">
+                <h2 className="text-lg sm:text-xl font-semibold text-slate-900">Portala Giriş Yap</h2>
+                <p className="mt-1 text-sm text-slate-600">
                   Erişim türünüzü seçip şifrenizi girin.
                 </p>
 
-                <div className="mt-6 grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg" role="tablist" aria-label="Giriş Türü">
+                <div className="mt-5 grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg" role="tablist" aria-label="Giriş Türü">
                   <button
                     type="button"
                     role="tab"
@@ -221,7 +226,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authStatus, onAuthenti
                       setError(null);
                       setPasscode('');
                     }}
-                    className={`py-2 px-3 text-sm font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`min-h-[44px] py-2 px-2 text-xs sm:text-sm font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                       selectedRole === 'resident'
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
@@ -238,7 +243,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authStatus, onAuthenti
                       setError(null);
                       setPasscode('');
                     }}
-                    className={`py-2 px-3 text-sm font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`min-h-[44px] py-2 px-2 text-xs sm:text-sm font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                       selectedRole === 'admin'
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
@@ -248,16 +253,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authStatus, onAuthenti
                   </button>
                 </div>
 
-                <form onSubmit={handleLogin} className="mt-6 space-y-4">
-                  <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2.5 flex items-center gap-2">
+                <form onSubmit={handleLogin} className="mt-5 space-y-4">
+                  <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2.5 flex items-start sm:items-center gap-2 leading-relaxed">
                     {selectedRole === 'resident' ? (
                       <>
-                        <KeyRound className="w-4 h-4 text-[#007A72] shrink-0" aria-hidden="true" />
+                        <KeyRound className="w-4 h-4 text-[#007A72] shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
                         <span>Site sakinleri için belirlenen ortak şifre ile tüm daire borç ve gelir-gider raporunu görüntüleyebilirsiniz.</span>
                       </>
                     ) : (
                       <>
-                        <Lock className="w-4 h-4 text-[#0F2D40] shrink-0" aria-hidden="true" />
+                        <Lock className="w-4 h-4 text-[#0F2D40] shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
                         <span>Yönetim şifresi ile ödeme ve harcama girebilir, kayıtları düzenleyebilir ve .xlsx raporu indirebilirsiniz.</span>
                       </>
                     )}
@@ -274,14 +279,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authStatus, onAuthenti
                         value={passcode}
                         onChange={(e) => setPasscode(e.target.value)}
                         placeholder="Şifrenizi girin"
-                        className="w-full px-3.5 py-2.5 pr-10 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#007A72] focus:border-[#007A72]"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 pr-11 text-base sm:text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#007A72] focus:border-[#007A72]"
                         autoComplete="current-password"
-                        autoFocus
                       />
                       <button
                         type="button"
                         onClick={() => setShowPasscode((v) => !v)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-700"
+                        className="absolute right-0 top-0 h-full min-w-[44px] flex items-center justify-center text-slate-500 hover:text-slate-700"
                         aria-label={showPasscode ? 'Şifreyi gizle' : 'Şifreyi göster'}
                       >
                         {showPasscode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -298,7 +302,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authStatus, onAuthenti
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="w-full py-2.5 px-4 bg-[#0F2D40] hover:bg-[#163d56] disabled:opacity-60 text-white text-sm font-medium rounded-lg transition-colors cursor-pointer"
+                    className="w-full min-h-[44px] py-2.5 px-4 bg-[#0F2D40] hover:bg-[#163d56] disabled:opacity-60 text-white text-sm font-medium rounded-lg transition-colors cursor-pointer"
                   >
                     {submitting
                       ? 'Doğrulanıyor...'
@@ -313,7 +317,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authStatus, onAuthenti
         </div>
       </main>
 
-      <footer className="py-5 px-6 text-center text-xs text-slate-500">
+      <footer className="py-4 px-4 text-center text-xs text-slate-500">
         Orhangazi Gürses Sitesi Yönetimi · 2026 Mali Bilgilendirme Sistemi
       </footer>
     </div>

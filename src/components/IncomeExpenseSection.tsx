@@ -74,10 +74,10 @@ export const IncomeExpenseSection: React.FC<IncomeExpenseSectionProps> = ({
     ];
 
     return (
-      <div className="space-y-6">
-        <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6">
-          <h2 className="text-lg font-semibold text-slate-900">2026 Gelir Dökümü</h2>
-          <p className="mt-1 text-xs text-slate-500">
+      <div className="space-y-5 sm:space-y-6">
+        <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
+          <h2 className="text-base sm:text-lg font-semibold text-slate-900">2026 Gelir Dökümü</h2>
+          <p className="mt-1 text-xs text-slate-500 leading-relaxed">
             Aidat tahsilatı geçmiş dönem borçlarına yönelik ödemeleri de içerir. Başlangıç raporundaki 400 TL tutarındaki düzenli ödemeler henüz daireye atanmamış gelir kaleminde izlenmektedir.
           </p>
 
@@ -111,7 +111,7 @@ export const IncomeExpenseSection: React.FC<IncomeExpenseSectionProps> = ({
           </div>
         </section>
 
-        <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6">
+        <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
               <h3 className="text-base font-semibold text-slate-900">
@@ -127,57 +127,98 @@ export const IncomeExpenseSection: React.FC<IncomeExpenseSectionProps> = ({
           </div>
 
           {ledger.payments.length === 0 ? (
-            <div className="py-8 text-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-lg">
+            <div className="py-8 text-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-lg px-4">
               Henüz yeni tahsilat hareketi girilmedi. Mevcut tablo 15 Aralık başlangıç kayıtlarını göstermektedir.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm border-collapse whitespace-nowrap">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-                    <th className="py-2.5 px-3 text-left">Tarih</th>
-                    <th className="py-2.5 px-3 text-left">Ay</th>
-                    <th className="py-2.5 px-3 text-left">Tür</th>
-                    <th className="py-2.5 px-3 text-left">Daire / Sakin</th>
-                    <th className="py-2.5 px-3 text-left">Yöntem</th>
-                    <th className="py-2.5 px-3 text-left">Açıklama</th>
-                    <th className="py-2.5 px-3 text-right">Tutar</th>
-                    {role === 'admin' && <th className="py-2.5 px-3 text-right">İşlem</th>}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {ledger.payments.map((p) => (
-                    <tr key={p.id} className="hover:bg-slate-50/80">
-                      <td className="py-2.5 px-3 font-mono text-xs text-slate-600">{p.entryDate}</td>
-                      <td className="py-2.5 px-3 text-slate-700">{p.monthName}</td>
-                      <td className="py-2.5 px-3 text-slate-800">{getIncomeTypeLabel(p.incomeType)}</td>
-                      <td className="py-2.5 px-3 text-slate-900 font-medium">
-                        {p.unitId ? `${p.unitId} · ${p.residentName ?? ''}` : 'Genel Site Geliri'}
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-600">{p.method}</td>
-                      <td className="py-2.5 px-3 text-slate-600 max-w-xs truncate">{p.note || '—'}</td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-teal-700">
+            <>
+              {/* Mobile cards */}
+              <div className="md:hidden space-y-2.5">
+                {ledger.payments.map((p) => (
+                  <div key={p.id} className="border border-slate-200 rounded-lg p-3.5 bg-white">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-slate-900 break-words">
+                          {p.unitId ? `${p.unitId} · ${p.residentName ?? ''}` : 'Genel Site Geliri'}
+                        </div>
+                        <div className="text-xs text-slate-500 mt-0.5">
+                          {getIncomeTypeLabel(p.incomeType)} · {p.monthName} · {p.entryDate}
+                        </div>
+                      </div>
+                      <span className="font-mono tabular-nums text-sm font-semibold text-teal-700 shrink-0">
                         {formatCurrency(p.amount)}
-                      </td>
+                      </span>
+                    </div>
+                    <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-xs text-slate-600">
+                      <span className="truncate">
+                        {p.method}
+                        {p.note ? ` · ${p.note}` : ''}
+                      </span>
                       {role === 'admin' && (
-                        <td className="py-2.5 px-3 text-right">
-                          <button
-                            type="button"
-                            disabled={deletingId === `p-${p.id}`}
-                            onClick={() => handleRemovePayment(p.id)}
-                            className="inline-flex items-center gap-1 text-xs text-red-700 hover:text-red-800 disabled:opacity-50 cursor-pointer"
-                            title="Tahsilatı sil"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Sil</span>
-                          </button>
-                        </td>
+                        <button
+                          type="button"
+                          disabled={deletingId === `p-${p.id}`}
+                          onClick={() => handleRemovePayment(p.id)}
+                          className="min-h-[40px] px-2.5 inline-flex items-center gap-1 text-xs font-medium text-red-700 hover:bg-red-50 rounded-md cursor-pointer shrink-0 disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Sil</span>
+                        </button>
                       )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop table */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-sm border-collapse whitespace-nowrap">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                      <th className="py-2.5 px-3 text-left">Tarih</th>
+                      <th className="py-2.5 px-3 text-left">Ay</th>
+                      <th className="py-2.5 px-3 text-left">Tür</th>
+                      <th className="py-2.5 px-3 text-left">Daire / Sakin</th>
+                      <th className="py-2.5 px-3 text-left">Yöntem</th>
+                      <th className="py-2.5 px-3 text-left">Açıklama</th>
+                      <th className="py-2.5 px-3 text-right">Tutar</th>
+                      {role === 'admin' && <th className="py-2.5 px-3 text-right">İşlem</th>}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {ledger.payments.map((p) => (
+                      <tr key={p.id} className="hover:bg-slate-50/80">
+                        <td className="py-2.5 px-3 font-mono text-xs text-slate-600">{p.entryDate}</td>
+                        <td className="py-2.5 px-3 text-slate-700">{p.monthName}</td>
+                        <td className="py-2.5 px-3 text-slate-800">{getIncomeTypeLabel(p.incomeType)}</td>
+                        <td className="py-2.5 px-3 text-slate-900 font-medium">
+                          {p.unitId ? `${p.unitId} · ${p.residentName ?? ''}` : 'Genel Site Geliri'}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-600">{p.method}</td>
+                        <td className="py-2.5 px-3 text-slate-600 max-w-xs truncate">{p.note || '—'}</td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-teal-700">
+                          {formatCurrency(p.amount)}
+                        </td>
+                        {role === 'admin' && (
+                          <td className="py-2.5 px-3 text-right">
+                            <button
+                              type="button"
+                              disabled={deletingId === `p-${p.id}`}
+                              onClick={() => handleRemovePayment(p.id)}
+                              className="inline-flex items-center gap-1 text-xs text-red-700 hover:text-red-800 disabled:opacity-50 cursor-pointer"
+                              title="Tahsilatı sil"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Sil</span>
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </section>
       </div>
@@ -185,12 +226,12 @@ export const IncomeExpenseSection: React.FC<IncomeExpenseSectionProps> = ({
   }
 
   return (
-    <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-slate-900">2026 Gider Dökümü</h2>
+          <h2 className="text-base sm:text-lg font-semibold text-slate-900">2026 Gider Dökümü</h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Ay ve harcama kalemine göre filtreleyin · {filteredExpenses.length} kalem · Toplam:{' '}
+            {filteredExpenses.length} kalem · Toplam:{' '}
             <span className="font-mono tabular-nums font-medium text-slate-800">
               {formatCurrency(filteredExpenseTotal)}
             </span>
@@ -198,13 +239,13 @@ export const IncomeExpenseSection: React.FC<IncomeExpenseSectionProps> = ({
         </div>
       </div>
 
-      <div className="mt-4 grid grid-cols-1 sm:grid-cols-12 gap-3">
+      <div className="mt-4 grid grid-cols-1 sm:grid-cols-12 gap-2.5">
         <div className="sm:col-span-4">
           <select
             aria-label="Harcama ayı"
             value={selectedMonth}
             onChange={(e) => setSelectedMonth(e.target.value)}
-            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#007A72]"
+            className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm border border-slate-300 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#007A72]"
           >
             <option value="all">Tüm aylar</option>
             {ledger.months.map((m) => (
@@ -224,13 +265,54 @@ export const IncomeExpenseSection: React.FC<IncomeExpenseSectionProps> = ({
             aria-label="Gider kalemi ara"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Gider kalemi veya açıklama ara (ör. Asansör, Elektrik, Temizlik)"
-            className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#007A72]"
+            placeholder="Gider kalemi ara (ör. Asansör, Elektrik)"
+            className="w-full min-h-[44px] pl-9 pr-3 py-2 text-base sm:text-sm border border-slate-300 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#007A72]"
           />
         </div>
       </div>
 
-      <div className="mt-4 overflow-x-auto">
+      {/* Mobile expense cards */}
+      <div className="md:hidden mt-4 space-y-2.5">
+        {filteredExpenses.length === 0 ? (
+          <div className="py-8 text-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-lg">
+            Seçili filtreye uygun gider kalemi bulunamadı.
+          </div>
+        ) : (
+          filteredExpenses.map((item) => (
+            <div key={item.key} className="border border-slate-200 rounded-lg p-3.5 bg-white">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-slate-900 break-words">{item.title}</div>
+                  <div className="text-xs text-slate-500 mt-0.5">
+                    {item.monthName} ·{' '}
+                    {item.isBase ? 'Başlangıç Raporu' : `Yönetim · ${item.entryDate ?? ''}`}
+                  </div>
+                  {item.note && <div className="text-xs text-slate-600 mt-1 break-words">{item.note}</div>}
+                </div>
+                <span className="font-mono tabular-nums text-sm font-semibold text-slate-900 shrink-0">
+                  {formatCurrency(item.amount)}
+                </span>
+              </div>
+              {role === 'admin' && !item.isBase && item.id !== null && (
+                <div className="mt-2 pt-2 border-t border-slate-100 flex justify-end">
+                  <button
+                    type="button"
+                    disabled={deletingId === `e-${item.id}`}
+                    onClick={() => handleRemoveExpense(item.id!)}
+                    className="min-h-[40px] px-2.5 inline-flex items-center gap-1 text-xs font-medium text-red-700 hover:bg-red-50 rounded-md cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Gideri Sil</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Desktop expense table */}
+      <div className="hidden md:block mt-4 overflow-x-auto">
         {filteredExpenses.length === 0 ? (
           <div className="py-8 text-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-lg">
             Seçili filtreye uygun gider kalemi bulunamadı.

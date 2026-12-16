@@ -1,5 +1,5 @@
-import Database from 'better-sqlite3';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import {
   BANK_RECONCILIATION_DIFF,
@@ -102,134 +102,285 @@ export interface ComputedLedger {
   expenses: ExpenseRecord[];
 }
 
-const dataDir = path.resolve(process.cwd(), 'data');
-if (!fs.existsSync(dataDir)) {
-  fs.mkdirSync(dataDir, { recursive: true });
+interface SqliteStatement {
+  get: (...params: unknown[]) => unknown;
+  all: (...params: unknown[]) => unknown[];
+  run: (...params: unknown[]) => { changes: number; lastInsertRowid: number | bigint };
 }
 
-const dbPath = path.join(dataDir, 'gurses_2026.db');
-export const db = new Database(dbPath);
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
+interface SqliteDatabase {
+  pragma: (sql: string) => void;
+  exec: (sql: string) => void;
+  prepare: (sql: string) => SqliteStatement;
+  transaction: <T>(fn: () => T) => () => T;
+}
+
+interface JsonStoreState {
+  nextPaymentId: number;
+  nextExpenseId: number;
+  payments: Array<{
+    id: number;
+    unitId: string | null;
+    incomeType: IncomeType;
+    amount: number;
+    monthIndex: number;
+    entryDate: string;
+    method: string;
+    note: string;
+    createdAt: string;
+  }>;
+  expenses: Array<{
+    id: number;
+    monthIndex: number;
+    title: string;
+    amount: number;
+    entryDate: string;
+    note: string;
+    createdAt: string;
+  }>;
+  authSettings: Record<string, string>;
+}
+
+const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+
+function resolveStorageDir(): string {
+  if (isVercel) {
+    return '/tmp/gurses_2026_data';
+  }
+  return path.resolve(process.cwd(), 'data');
+}
 
 function round2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
+let sqliteDb: SqliteDatabase | null = null;
+let jsonStorePath: string | null = null;
+let memoryFallbackState: JsonStoreState | null = null;
+let initialized = false;
+
+function createInitialJsonState(): JsonStoreState {
+  return {
+    nextPaymentId: 1,
+    nextExpenseId: 1,
+    payments: [],
+    expenses: [],
+    authSettings: {},
+  };
+}
+
+function readJsonStore(): JsonStoreState {
+  if (jsonStorePath) {
+    try {
+      if (fs.existsSync(jsonStorePath)) {
+        const raw = fs.readFileSync(jsonStorePath, 'utf8');
+        const parsed = JSON.parse(raw) as JsonStoreState;
+        return parsed;
+      }
+    } catch {
+      // fall through to memory state
+    }
+  }
+  if (!memoryFallbackState) {
+    memoryFallbackState = createInitialJsonState();
+  }
+  return memoryFallbackState;
+}
+
+function writeJsonStore(state: JsonStoreState): void {
+  memoryFallbackState = state;
+  if (jsonStorePath) {
+    try {
+      fs.writeFileSync(jsonStorePath, JSON.stringify(state), 'utf8');
+    } catch {
+      // keep in memory if filesystem refuses write
+    }
+  }
+}
+
+export function isEphemeralRuntime(): boolean {
+  return isVercel;
+}
+
 export function initDatabase(): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS units (
-      id TEXT PRIMARY KEY,
-      block TEXT NOT NULL,
-      sort_order INTEGER NOT NULL,
-      resident_name TEXT NOT NULL,
-      opening_balance REAL NOT NULL,
-      annual_due REAL NOT NULL,
-      base_paid REAL NOT NULL,
-      is_exempt INTEGER NOT NULL DEFAULT 0
-    );
+  if (initialized) return;
 
-    CREATE TABLE IF NOT EXISTS monthly_base (
-      month_index INTEGER PRIMARY KEY,
-      month_name TEXT NOT NULL,
-      base_aidat REAL NOT NULL,
-      base_rent REAL NOT NULL,
-      base_other REAL NOT NULL,
-      details_json TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS payments (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      unit_id TEXT REFERENCES units(id) ON DELETE SET NULL,
-      income_type TEXT NOT NULL CHECK(income_type IN ('aidat', 'rent', 'other')),
-      amount REAL NOT NULL CHECK(amount > 0),
-      month_index INTEGER NOT NULL CHECK(month_index >= 0 AND month_index <= 11),
-      entry_date TEXT NOT NULL,
-      method TEXT NOT NULL,
-      note TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS expenses (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      month_index INTEGER NOT NULL CHECK(month_index >= 0 AND month_index <= 11),
-      title TEXT NOT NULL,
-      amount REAL NOT NULL CHECK(amount > 0),
-      entry_date TEXT NOT NULL,
-      note TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS auth_settings (
-      key TEXT PRIMARY KEY,
-      value TEXT NOT NULL,
-      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-  `);
-
-  const unitCountRow = db.prepare('SELECT COUNT(*) as cnt FROM units').get() as { cnt: number };
-  if (unitCountRow.cnt === 0) {
-    const insertUnit = db.prepare(`
-      INSERT INTO units (id, block, sort_order, resident_name, opening_balance, annual_due, base_paid, is_exempt)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    const seedUnitsTx = db.transaction(() => {
-      SEED_UNITS.forEach((u, index) => {
-        insertUnit.run(
-          u.id,
-          u.block,
-          index + 1,
-          u.residentName,
-          u.openingBalance,
-          u.annualDue,
-          u.basePaid,
-          u.isExempt ? 1 : 0,
-        );
-      });
-    });
-    seedUnitsTx();
+  const storageDir = resolveStorageDir();
+  try {
+    if (!fs.existsSync(storageDir)) {
+      fs.mkdirSync(storageDir, { recursive: true });
+    }
+  } catch {
+    // If directory creation fails, fall back cleanly to in-memory store
+    memoryFallbackState = createInitialJsonState();
+    initialized = true;
+    return;
   }
 
-  const monthCountRow = db.prepare('SELECT COUNT(*) as cnt FROM monthly_base').get() as { cnt: number };
-  if (monthCountRow.cnt === 0) {
-    const insertMonth = db.prepare(`
-      INSERT INTO monthly_base (month_index, month_name, base_aidat, base_rent, base_other, details_json)
-      VALUES (?, ?, ?, ?, ?, ?)
+  // Attempt native SQLite first; fall back seamlessly to JSON file store in serverless runtimes
+  try {
+    const require = createRequire(import.meta.url);
+    const BetterSqlite3 = require('better-sqlite3') as new (filePath: string) => SqliteDatabase;
+    const dbPath = path.join(storageDir, 'gurses_2026.db');
+    const db = new BetterSqlite3(dbPath);
+    db.pragma('journal_mode = WAL');
+    db.pragma('foreign_keys = ON');
+
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS units (
+        id TEXT PRIMARY KEY,
+        block TEXT NOT NULL,
+        sort_order INTEGER NOT NULL,
+        resident_name TEXT NOT NULL,
+        opening_balance REAL NOT NULL,
+        annual_due REAL NOT NULL,
+        base_paid REAL NOT NULL,
+        is_exempt INTEGER NOT NULL DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS monthly_base (
+        month_index INTEGER PRIMARY KEY,
+        month_name TEXT NOT NULL,
+        base_aidat REAL NOT NULL,
+        base_rent REAL NOT NULL,
+        base_other REAL NOT NULL,
+        details_json TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS payments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        unit_id TEXT REFERENCES units(id) ON DELETE SET NULL,
+        income_type TEXT NOT NULL CHECK(income_type IN ('aidat', 'rent', 'other')),
+        amount REAL NOT NULL CHECK(amount > 0),
+        month_index INTEGER NOT NULL CHECK(month_index >= 0 AND month_index <= 11),
+        entry_date TEXT NOT NULL,
+        method TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS expenses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        month_index INTEGER NOT NULL CHECK(month_index >= 0 AND month_index <= 11),
+        title TEXT NOT NULL,
+        amount REAL NOT NULL CHECK(amount > 0),
+        entry_date TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS auth_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
     `);
-    const seedMonthsTx = db.transaction(() => {
-      SEED_MONTHS.forEach((m) => {
-        insertMonth.run(
-          m.monthIndex,
-          m.monthName,
-          m.baseAidat,
-          m.baseRent,
-          m.baseOther,
-          JSON.stringify(m.details),
-        );
+
+    const unitCountRow = db.prepare('SELECT COUNT(*) as cnt FROM units').get() as { cnt: number };
+    if (unitCountRow.cnt === 0) {
+      const insertUnit = db.prepare(`
+        INSERT INTO units (id, block, sort_order, resident_name, opening_balance, annual_due, base_paid, is_exempt)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      const seedUnitsTx = db.transaction(() => {
+        SEED_UNITS.forEach((u, index) => {
+          insertUnit.run(
+            u.id,
+            u.block,
+            index + 1,
+            u.residentName,
+            u.openingBalance,
+            u.annualDue,
+            u.basePaid,
+            u.isExempt ? 1 : 0,
+          );
+        });
       });
-    });
-    seedMonthsTx();
+      seedUnitsTx();
+    }
+
+    const monthCountRow = db.prepare('SELECT COUNT(*) as cnt FROM monthly_base').get() as { cnt: number };
+    if (monthCountRow.cnt === 0) {
+      const insertMonth = db.prepare(`
+        INSERT INTO monthly_base (month_index, month_name, base_aidat, base_rent, base_other, details_json)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `);
+      const seedMonthsTx = db.transaction(() => {
+        SEED_MONTHS.forEach((m) => {
+          insertMonth.run(
+            m.monthIndex,
+            m.monthName,
+            m.baseAidat,
+            m.baseRent,
+            m.baseOther,
+            JSON.stringify(m.details),
+          );
+        });
+      });
+      seedMonthsTx();
+    }
+
+    sqliteDb = db;
+    initialized = true;
+    return;
+  } catch (err) {
+    console.warn('SQLite unavailable, using JSON file storage fallback:', err instanceof Error ? err.message : err);
+    jsonStorePath = path.join(storageDir, 'gurses_2026.json');
+    if (!fs.existsSync(jsonStorePath)) {
+      writeJsonStore(createInitialJsonState());
+    }
+    initialized = true;
   }
 }
 
 export function getAuthSetting(key: string): string | null {
-  const row = db.prepare('SELECT value FROM auth_settings WHERE key = ?').get(key) as { value: string } | undefined;
-  return row ? row.value : null;
+  initDatabase();
+  if (sqliteDb) {
+    const row = sqliteDb.prepare('SELECT value FROM auth_settings WHERE key = ?').get(key) as
+      | { value: string }
+      | undefined;
+    return row ? row.value : null;
+  }
+  const state = readJsonStore();
+  return state.authSettings[key] ?? null;
 }
 
 export function setAuthSetting(key: string, value: string): void {
-  db.prepare(`
-    INSERT INTO auth_settings (key, value, updated_at)
-    VALUES (?, ?, datetime('now'))
-    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')
-  `).run(key, value);
+  initDatabase();
+  if (sqliteDb) {
+    sqliteDb
+      .prepare(
+        `INSERT INTO auth_settings (key, value, updated_at)
+         VALUES (?, ?, datetime('now'))
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`,
+      )
+      .run(key, value);
+    return;
+  }
+  const state = readJsonStore();
+  state.authSettings[key] = value;
+  writeJsonStore(state);
+}
+
+export function runAuthSetupTransaction<T>(fn: () => T): T {
+  initDatabase();
+  if (sqliteDb) {
+    const tx = sqliteDb.transaction(fn);
+    return tx();
+  }
+  return fn();
 }
 
 export function getUnitById(unitId: string): { id: string; residentName: string } | null {
-  const row = db.prepare('SELECT id, resident_name as residentName FROM units WHERE id = ?').get(unitId) as
-    | { id: string; residentName: string }
-    | undefined;
-  return row ?? null;
+  initDatabase();
+  if (sqliteDb) {
+    const row = sqliteDb
+      .prepare('SELECT id, resident_name as residentName FROM units WHERE id = ?')
+      .get(unitId) as { id: string; residentName: string } | undefined;
+    return row ?? null;
+  }
+  const found = SEED_UNITS.find((u) => u.id === unitId);
+  return found ? { id: found.id, residentName: found.residentName } : null;
 }
 
 export function insertPayment(input: {
@@ -241,24 +392,54 @@ export function insertPayment(input: {
   method: string;
   note: string;
 }): number {
-  const result = db.prepare(`
-    INSERT INTO payments (unit_id, income_type, amount, month_index, entry_date, method, note)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    input.unitId,
-    input.incomeType,
-    round2(input.amount),
-    input.monthIndex,
-    input.entryDate,
-    input.method,
-    input.note,
-  );
-  return Number(result.lastInsertRowid);
+  initDatabase();
+  if (sqliteDb) {
+    const result = sqliteDb
+      .prepare(
+        `INSERT INTO payments (unit_id, income_type, amount, month_index, entry_date, method, note)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        input.unitId,
+        input.incomeType,
+        round2(input.amount),
+        input.monthIndex,
+        input.entryDate,
+        input.method,
+        input.note,
+      );
+    return Number(result.lastInsertRowid);
+  }
+
+  const state = readJsonStore();
+  const id = state.nextPaymentId++;
+  state.payments.push({
+    id,
+    unitId: input.unitId,
+    incomeType: input.incomeType,
+    amount: round2(input.amount),
+    monthIndex: input.monthIndex,
+    entryDate: input.entryDate,
+    method: input.method,
+    note: input.note,
+    createdAt: new Date().toISOString(),
+  });
+  writeJsonStore(state);
+  return id;
 }
 
 export function deletePaymentById(id: number): boolean {
-  const result = db.prepare('DELETE FROM payments WHERE id = ?').run(id);
-  return result.changes > 0;
+  initDatabase();
+  if (sqliteDb) {
+    const result = sqliteDb.prepare('DELETE FROM payments WHERE id = ?').run(id);
+    return result.changes > 0;
+  }
+  const state = readJsonStore();
+  const before = state.payments.length;
+  state.payments = state.payments.filter((p) => p.id !== id);
+  if (state.payments.length === before) return false;
+  writeJsonStore(state);
+  return true;
 }
 
 export function insertExpense(input: {
@@ -268,31 +449,56 @@ export function insertExpense(input: {
   entryDate: string;
   note: string;
 }): number {
-  const result = db.prepare(`
-    INSERT INTO expenses (month_index, title, amount, entry_date, note)
-    VALUES (?, ?, ?, ?, ?)
-  `).run(
-    input.monthIndex,
-    input.title,
-    round2(input.amount),
-    input.entryDate,
-    input.note,
-  );
-  return Number(result.lastInsertRowid);
+  initDatabase();
+  if (sqliteDb) {
+    const result = sqliteDb
+      .prepare(
+        `INSERT INTO expenses (month_index, title, amount, entry_date, note)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(
+        input.monthIndex,
+        input.title,
+        round2(input.amount),
+        input.entryDate,
+        input.note,
+      );
+    return Number(result.lastInsertRowid);
+  }
+
+  const state = readJsonStore();
+  const id = state.nextExpenseId++;
+  state.expenses.push({
+    id,
+    monthIndex: input.monthIndex,
+    title: input.title,
+    amount: round2(input.amount),
+    entryDate: input.entryDate,
+    note: input.note,
+    createdAt: new Date().toISOString(),
+  });
+  writeJsonStore(state);
+  return id;
 }
 
 export function deleteExpenseById(id: number): boolean {
-  const result = db.prepare('DELETE FROM expenses WHERE id = ?').run(id);
-  return result.changes > 0;
+  initDatabase();
+  if (sqliteDb) {
+    const result = sqliteDb.prepare('DELETE FROM expenses WHERE id = ?').run(id);
+    return result.changes > 0;
+  }
+  const state = readJsonStore();
+  const before = state.expenses.length;
+  state.expenses = state.expenses.filter((e) => e.id !== id);
+  if (state.expenses.length === before) return false;
+  writeJsonStore(state);
+  return true;
 }
 
 export function getComputedLedger(): ComputedLedger {
-  const unitRows = db
-    .prepare(
-      `SELECT id, block, resident_name, opening_balance, annual_due, base_paid, is_exempt
-       FROM units ORDER BY sort_order ASC`,
-    )
-    .all() as Array<{
+  initDatabase();
+
+  let unitRows: Array<{
     id: string;
     block: string;
     resident_name: string;
@@ -301,13 +507,7 @@ export function getComputedLedger(): ComputedLedger {
     base_paid: number;
     is_exempt: number;
   }>;
-
-  const monthRows = db
-    .prepare(
-      `SELECT month_index, month_name, base_aidat, base_rent, base_other, details_json
-       FROM monthly_base ORDER BY month_index ASC`,
-    )
-    .all() as Array<{
+  let monthRows: Array<{
     month_index: number;
     month_name: string;
     base_aidat: number;
@@ -315,15 +515,7 @@ export function getComputedLedger(): ComputedLedger {
     base_other: number;
     details_json: string;
   }>;
-
-  const paymentRows = db
-    .prepare(
-      `SELECT p.id, p.unit_id, u.resident_name, p.income_type, p.amount, p.month_index, p.entry_date, p.method, p.note, p.created_at
-       FROM payments p
-       LEFT JOIN units u ON u.id = p.unit_id
-       ORDER BY p.entry_date DESC, p.id DESC`,
-    )
-    .all() as Array<{
+  let paymentRows: Array<{
     id: number;
     unit_id: string | null;
     resident_name: string | null;
@@ -335,14 +527,7 @@ export function getComputedLedger(): ComputedLedger {
     note: string;
     created_at: string;
   }>;
-
-  const expenseRows = db
-    .prepare(
-      `SELECT id, month_index, title, amount, entry_date, note, created_at
-       FROM expenses
-       ORDER BY entry_date DESC, id DESC`,
-    )
-    .all() as Array<{
+  let expenseRows: Array<{
     id: number;
     month_index: number;
     title: string;
@@ -351,6 +536,84 @@ export function getComputedLedger(): ComputedLedger {
     note: string;
     created_at: string;
   }>;
+
+  if (sqliteDb) {
+    unitRows = sqliteDb
+      .prepare(
+        `SELECT id, block, resident_name, opening_balance, annual_due, base_paid, is_exempt
+         FROM units ORDER BY sort_order ASC`,
+      )
+      .all() as typeof unitRows;
+
+    monthRows = sqliteDb
+      .prepare(
+        `SELECT month_index, month_name, base_aidat, base_rent, base_other, details_json
+         FROM monthly_base ORDER BY month_index ASC`,
+      )
+      .all() as typeof monthRows;
+
+    paymentRows = sqliteDb
+      .prepare(
+        `SELECT p.id, p.unit_id, u.resident_name, p.income_type, p.amount, p.month_index, p.entry_date, p.method, p.note, p.created_at
+         FROM payments p
+         LEFT JOIN units u ON u.id = p.unit_id
+         ORDER BY p.entry_date DESC, p.id DESC`,
+      )
+      .all() as typeof paymentRows;
+
+    expenseRows = sqliteDb
+      .prepare(
+        `SELECT id, month_index, title, amount, entry_date, note, created_at
+         FROM expenses
+         ORDER BY entry_date DESC, id DESC`,
+      )
+      .all() as typeof expenseRows;
+  } else {
+    const state = readJsonStore();
+    const unitMap = new Map(SEED_UNITS.map((u) => [u.id, u.residentName]));
+    unitRows = SEED_UNITS.map((u) => ({
+      id: u.id,
+      block: u.block,
+      resident_name: u.residentName,
+      opening_balance: u.openingBalance,
+      annual_due: u.annualDue,
+      base_paid: u.basePaid,
+      is_exempt: u.isExempt ? 1 : 0,
+    }));
+    monthRows = SEED_MONTHS.map((m) => ({
+      month_index: m.monthIndex,
+      month_name: m.monthName,
+      base_aidat: m.baseAidat,
+      base_rent: m.baseRent,
+      base_other: m.baseOther,
+      details_json: JSON.stringify(m.details),
+    }));
+    paymentRows = [...state.payments]
+      .sort((a, b) => b.entryDate.localeCompare(a.entryDate) || b.id - a.id)
+      .map((p) => ({
+        id: p.id,
+        unit_id: p.unitId,
+        resident_name: p.unitId ? unitMap.get(p.unitId) ?? null : null,
+        income_type: p.incomeType,
+        amount: p.amount,
+        month_index: p.monthIndex,
+        entry_date: p.entryDate,
+        method: p.method,
+        note: p.note,
+        created_at: p.createdAt,
+      }));
+    expenseRows = [...state.expenses]
+      .sort((a, b) => b.entryDate.localeCompare(a.entryDate) || b.id - a.id)
+      .map((e) => ({
+        id: e.id,
+        month_index: e.monthIndex,
+        title: e.title,
+        amount: e.amount,
+        entry_date: e.entryDate,
+        note: e.note,
+        created_at: e.createdAt,
+      }));
+  }
 
   const monthNameMap = new Map<number, string>();
   monthRows.forEach((m) => monthNameMap.set(m.month_index, m.month_name));
