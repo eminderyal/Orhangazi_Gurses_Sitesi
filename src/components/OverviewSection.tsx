@@ -28,7 +28,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({ ledger }) => {
       tone: 'text-slate-900',
     },
     {
-      label: 'Banka Bakiyesi',
+      label: 'Hesaplanan Bakiye',
       value: formatCurrency(ledger.summary.bankBalance),
       sub: `Defter: ${formatCurrency(ledger.summary.cashLedgerBalance)}`,
       tone: 'text-[#0F2D40]',
@@ -92,7 +92,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({ ledger }) => {
               Aylık Gelir ve Gider Karşılaştırması
             </h2>
             <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-              1 Ocak açılış bakiyesi: {formatCurrency(ledger.openingBalance)} · Aralık tam ay hesaplanmıştır
+              1 Ocak açılış bakiyesi: {formatCurrency(ledger.openingBalance)} · {ledger.siteConfig.periodNote}
             </p>
           </div>
           <div className="flex items-center gap-4 text-xs text-slate-600">

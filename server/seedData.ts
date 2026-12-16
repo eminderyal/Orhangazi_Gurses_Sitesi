@@ -17,26 +17,27 @@ export interface SeedMonth {
   details: Array<[string, number]>;
 }
 
+export const SEED_VERSION = '2026-12-16';
 export const OPENING_SITE_BALANCE = 13448.88;
-export const BANK_RECONCILIATION_DIFF = 2.8;
+export const BANK_RECONCILIATION_DIFF = 0;
 
 export const SEED_UNITS: SeedUnit[] = [
   { id: 'A-1', block: 'A', residentName: 'Semih Gülerce', openingBalance: 900.0, annualDue: 4700, basePaid: 0, isExempt: false },
   { id: 'A-2', block: 'A', residentName: 'Nihat Oktay', openingBalance: 350.0, annualDue: 4700, basePaid: 2650.0, isExempt: false },
   { id: 'A-3', block: 'A', residentName: 'Erdinç Bölükbaş', openingBalance: 0, annualDue: 4700, basePaid: 4300.0, isExempt: false },
   { id: 'A-4', block: 'A', residentName: 'Mehmet Aksoy', openingBalance: 0, annualDue: 4700, basePaid: 4300.0, isExempt: false },
-  { id: 'A-5', block: 'A', residentName: 'Selahattin Ocak', openingBalance: 0, annualDue: 4700, basePaid: 2300.0, isExempt: false },
+  { id: 'A-5', block: 'A', residentName: 'Selahattin Ocak', openingBalance: 0, annualDue: 4700, basePaid: 4700.0, isExempt: false },
   { id: 'A-6', block: 'A', residentName: 'Abdürrahim Bölükbaş', openingBalance: 0, annualDue: 4700, basePaid: 4800.0, isExempt: false },
   { id: 'A-7', block: 'A', residentName: 'Güvenç Bölükbaş', openingBalance: 0, annualDue: 4700, basePaid: 4400.0, isExempt: false },
   { id: 'A-8', block: 'A', residentName: 'Suat Dirhemci', openingBalance: 0, annualDue: 4700, basePaid: 4700.0, isExempt: false },
-  { id: 'A-9', block: 'A', residentName: 'Ahmet Kav', openingBalance: 300.0, annualDue: 4700, basePaid: 4300.0, isExempt: false },
+  { id: 'A-9', block: 'A', residentName: 'Ahmet Kav', openingBalance: 300.0, annualDue: 4700, basePaid: 4700.0, isExempt: false },
   { id: 'A-10', block: 'A', residentName: 'Tuncay Teksoy', openingBalance: 850.0, annualDue: 4700, basePaid: 4700.0, isExempt: false },
   { id: 'A-11', block: 'A', residentName: 'Necdet Erden', openingBalance: 0, annualDue: 4700, basePaid: 4700.0, isExempt: false },
   { id: 'A-12', block: 'A', residentName: 'Emrah Kale', openingBalance: 600.0, annualDue: 4700, basePaid: 3300.0, isExempt: false },
 
   { id: 'B-1', block: 'B', residentName: 'İsmail Bilgin', openingBalance: 600.0, annualDue: 4700, basePaid: 0, isExempt: false },
   { id: 'B-2', block: 'B', residentName: 'Turgay Gülerce', openingBalance: 0, annualDue: 4700, basePaid: 4700.0, isExempt: false },
-  { id: 'B-3', block: 'B', residentName: 'Mustafa Yıldız', openingBalance: 0, annualDue: 4700, basePaid: 4300.0, isExempt: false },
+  { id: 'B-3', block: 'B', residentName: 'Mustafa Yıldız', openingBalance: 0, annualDue: 4700, basePaid: 4700.0, isExempt: false },
   { id: 'B-4', block: 'B', residentName: 'Hüseyin Akıllı', openingBalance: 0, annualDue: 4700, basePaid: 4700.0, isExempt: false },
   { id: 'B-5', block: 'B', residentName: 'Semih Çelikel', openingBalance: 1600.0, annualDue: 4700, basePaid: 1850.0, isExempt: false },
   { id: 'B-6', block: 'B', residentName: 'Ali Er', openingBalance: 0, annualDue: 4700, basePaid: 4250.0, isExempt: false },
@@ -50,7 +51,7 @@ export const SEED_UNITS: SeedUnit[] = [
   { id: 'C-1', block: 'C', residentName: 'Enes Nas', openingBalance: 0, annualDue: 4700, basePaid: 4700.0, isExempt: false },
   { id: 'C-2', block: 'C', residentName: 'Salih Akıncı', openingBalance: 0, annualDue: 4700, basePaid: 4747.0, isExempt: false },
   { id: 'C-3', block: 'C', residentName: 'Gürkan İlhan', openingBalance: 0, annualDue: 4700, basePaid: 4700.0, isExempt: false },
-  { id: 'C-4', block: 'C', residentName: 'Elif Geyve', openingBalance: 0, annualDue: 4700, basePaid: 4200.0, isExempt: false },
+  { id: 'C-4', block: 'C', residentName: 'Elif Geyve', openingBalance: 0, annualDue: 4700, basePaid: 4700.0, isExempt: false },
   { id: 'C-5', block: 'C', residentName: 'Abndülkadir Çakır', openingBalance: 0, annualDue: 4700, basePaid: 0, isExempt: false },
   { id: 'C-6', block: 'C', residentName: 'İsmail Rumeli', openingBalance: 0, annualDue: 4700, basePaid: 4710.0, isExempt: false },
   { id: 'C-7', block: 'C', residentName: 'Erdinç Ak', openingBalance: 0, annualDue: 4700, basePaid: 4300.0, isExempt: false },
@@ -58,7 +59,7 @@ export const SEED_UNITS: SeedUnit[] = [
   { id: 'C-9', block: 'C', residentName: 'Savaş Bağcıoğlu', openingBalance: 0, annualDue: 4700, basePaid: 3100.0, isExempt: false },
   { id: 'C-10', block: 'C', residentName: 'Turgay Özten', openingBalance: 0, annualDue: 4700, basePaid: 4400.0, isExempt: false },
   { id: 'C-11', block: 'C', residentName: 'Bahattin Çetin', openingBalance: 0, annualDue: 4700, basePaid: 3600.0, isExempt: false },
-  { id: 'C-12', block: 'C', residentName: 'Serkan Uzunhasan', openingBalance: 600.0, annualDue: 4700, basePaid: 4000.0, isExempt: false },
+  { id: 'C-12', block: 'C', residentName: 'Serkan Uzunhasan', openingBalance: 600.0, annualDue: 4700, basePaid: 4400.0, isExempt: false },
 
   { id: 'D-1', block: 'D', residentName: 'Turgut Vural', openingBalance: 0, annualDue: 4700, basePaid: 4700.0, isExempt: false },
   { id: 'D-2', block: 'D', residentName: 'Oğuz Özel', openingBalance: 0, annualDue: 4700, basePaid: 4300.0, isExempt: false },
@@ -74,7 +75,7 @@ export const SEED_UNITS: SeedUnit[] = [
   { id: 'E-5', block: 'E', residentName: 'Mehmet Belin', openingBalance: 0, annualDue: 4700, basePaid: 4700.0, isExempt: false },
   { id: 'E-6', block: 'E', residentName: 'Gökdeniz Ocak', openingBalance: 600.0, annualDue: 4700, basePaid: 4100.0, isExempt: false },
   { id: 'E-7', block: 'E', residentName: 'Cengiz Demiral', openingBalance: 0, annualDue: 4700, basePaid: 4700.0, isExempt: false },
-  { id: 'E-8', block: 'E', residentName: 'Halil İbrahim Kaşıkçı', openingBalance: 0, annualDue: 4700, basePaid: 1000.0, isExempt: false },
+  { id: 'E-8', block: 'E', residentName: 'Halil İbrahim Kaşıkçı', openingBalance: 0, annualDue: 4700, basePaid: 4700.0, isExempt: false },
   { id: 'E-9', block: 'E', residentName: 'Hasan Sefa Çakır', openingBalance: 600.0, annualDue: 4700, basePaid: 5300.0, isExempt: false },
   { id: 'E-10', block: 'E', residentName: 'Bayram Duman', openingBalance: 0, annualDue: 4700, basePaid: 4700.0, isExempt: false },
   { id: 'E-11', block: 'E', residentName: 'Yakup Özdemir', openingBalance: 0, annualDue: 4700, basePaid: 4700.0, isExempt: false },
@@ -166,7 +167,7 @@ export const SEED_MONTHS: SeedMonth[] = [
     baseOther: 0,
     details: [
       ['Elektrik Faturaları', 2104],
-      ['İnternet Faturası', 985.5],
+      ['İnternet Faturası', 985.0],
       ['Asansör Bakım Hizmeti', 7004.19],
       ['Temizlik Hizmeti', 12016.76],
     ],
@@ -203,7 +204,7 @@ export const SEED_MONTHS: SeedMonth[] = [
     monthName: 'Eylül',
     baseAidat: 19510.0,
     baseRent: 8500.0,
-    baseOther: 100,
+    baseOther: 0,
     details: [
       ['Elektrik Faturaları', 2217],
       ['İnternet Faturası', 1083.5],
@@ -217,10 +218,11 @@ export const SEED_MONTHS: SeedMonth[] = [
     monthName: 'Ekim',
     baseAidat: 14300.0,
     baseRent: 11000.0,
-    baseOther: 100,
+    baseOther: 0,
     details: [
       ['Elektrik Faturaları', 2216],
       ['İnternet Faturası', 1069.0],
+      ['Asansör Bakım Hizmeti', 7004.19],
       ['Temizlik Hizmeti', 12016.76],
       ['Tesisat', 4000.0],
       ['Çatı Onarım Malzeme', 3200.0],
@@ -231,23 +233,24 @@ export const SEED_MONTHS: SeedMonth[] = [
     monthName: 'Kasım',
     baseAidat: 36147.0,
     baseRent: 11000.0,
-    baseOther: 100,
+    baseOther: 0,
     details: [
       ['Elektrik Faturaları', 2152],
       ['İnternet Faturası', 1103.25],
-      ['Asansör Bakım Hizmeti', 23612.57],
+      ['Asansör Bakım Hizmeti', 16608.38],
       ['Temizlik Hizmeti', 12016.76],
     ],
   },
   {
     monthIndex: 11,
     monthName: 'Aralık',
-    baseAidat: 15700.0,
+    baseAidat: 23500.0,
     baseRent: 11000.0,
-    baseOther: 100,
+    baseOther: 0,
     details: [
       ['Elektrik Faturaları', 2134],
       ['İnternet Faturası', 1069.0],
+      ['Asansör Bakım Hizmeti', 7004.19],
       ['Temizlik Hizmeti', 12016.76],
       ['B Blok pano tamiri', 16000.0],
     ],

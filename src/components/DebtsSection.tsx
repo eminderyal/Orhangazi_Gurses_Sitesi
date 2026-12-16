@@ -56,7 +56,9 @@ export const DebtsSection: React.FC<DebtsSectionProps> = ({
         <div>
           <h2 className="text-base sm:text-lg font-semibold text-slate-900">Blok Bazında Özet</h2>
           <p className="mt-0.5 text-xs text-slate-500 leading-relaxed">
-            Ocak 300 TL, diğer aylar 400 TL (yıllık 4.700 TL). D-6 muaf. Negatif devreden bakiye önceki dönem fazla ödemesidir.
+            Ocak {formatCurrency(ledger.siteConfig.januaryDue)}, diğer aylar{' '}
+            {formatCurrency(ledger.siteConfig.regularMonthDue)} (yıllık{' '}
+            {formatCurrency(ledger.siteConfig.annualDue)}). D-6 muaf. Negatif devreden bakiye önceki dönem fazla ödemesidir.
           </p>
         </div>
 

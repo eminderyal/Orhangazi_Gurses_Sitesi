@@ -76,9 +76,11 @@ export const IncomeExpenseSection: React.FC<IncomeExpenseSectionProps> = ({
     return (
       <div className="space-y-5 sm:space-y-6">
         <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
-          <h2 className="text-base sm:text-lg font-semibold text-slate-900">2026 Gelir Dökümü</h2>
+          <h2 className="text-base sm:text-lg font-semibold text-slate-900">
+            {ledger.siteConfig.fiscalYear} Gelir Dökümü
+          </h2>
           <p className="mt-1 text-xs text-slate-500 leading-relaxed">
-            Aidat tahsilatı geçmiş dönem borçlarına yönelik ödemeleri de içerir. Başlangıç raporundaki 400 TL tutarındaki düzenli ödemeler henüz daireye atanmamış gelir kaleminde izlenmektedir.
+            Aidat tahsilatı geçmiş dönem borçlarına yönelik ödemeleri de içerir. Başlangıç raporundaki {formatCurrency(ledger.siteConfig.regularMonthDue)} tutarındaki düzenli ödemeler henüz daireye atanmamış gelir kaleminde izlenmektedir.
           </p>
 
           <div className="mt-4 overflow-x-auto">
@@ -118,7 +120,7 @@ export const IncomeExpenseSection: React.FC<IncomeExpenseSectionProps> = ({
                 Yönetim Tarafından İşlenen Tahsilat ve Ek Gelirler
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                15 Aralık sonrası sisteme girilen tüm tahsilat ve gelir hareketleri
+                16 Aralık sonrası sisteme girilen tüm tahsilat ve gelir hareketleri
               </p>
             </div>
             <span className="text-xs text-slate-600 font-mono tabular-nums">
@@ -128,7 +130,7 @@ export const IncomeExpenseSection: React.FC<IncomeExpenseSectionProps> = ({
 
           {ledger.payments.length === 0 ? (
             <div className="py-8 text-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-lg px-4">
-              Henüz yeni tahsilat hareketi girilmedi. Mevcut tablo 15 Aralık başlangıç kayıtlarını göstermektedir.
+              Henüz yeni tahsilat hareketi girilmedi. Mevcut tablo 16 Aralık başlangıç kayıtlarını göstermektedir.
             </div>
           ) : (
             <>
@@ -229,7 +231,9 @@ export const IncomeExpenseSection: React.FC<IncomeExpenseSectionProps> = ({
     <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base sm:text-lg font-semibold text-slate-900">2026 Gider Dökümü</h2>
+          <h2 className="text-base sm:text-lg font-semibold text-slate-900">
+            {ledger.siteConfig.fiscalYear} Gider Dökümü
+          </h2>
           <p className="mt-0.5 text-xs text-slate-500">
             {filteredExpenses.length} kalem · Toplam:{' '}
             <span className="font-mono tabular-nums font-medium text-slate-800">

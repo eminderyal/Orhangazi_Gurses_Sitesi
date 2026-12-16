@@ -1,13 +1,24 @@
 import React, { useState } from 'react';
 import { Building2, Eye, EyeOff, KeyRound, Lock, ShieldCheck } from 'lucide-react';
-import type { AuthStatus, UserRole } from '../types';
+import type { AuthStatus, SiteConfig, UserRole } from '../types';
+import { formatCurrency } from '../utils/format';
 
 interface LoginScreenProps {
   authStatus: AuthStatus;
   onAuthenticated: (token: string, role: UserRole) => void;
 }
 
+const FALLBACK_CONFIG: SiteConfig = {
+  fiscalYear: 2026,
+  januaryDue: 300,
+  regularMonthDue: 400,
+  annualDue: 4700,
+  periodNote: '1 Ocak – 16 Aralık 2026 · Aralık aidat yükümlülüğü tam ay olarak hesaplanmıştır.',
+};
+
 export const LoginScreen: React.FC<LoginScreenProps> = ({ authStatus, onAuthenticated }) => {
+  const siteConfig = authStatus.siteConfig ?? FALLBACK_CONFIG;
+
   const [selectedRole, setSelectedRole] = useState<UserRole>('resident');
   const [passcode, setPasscode] = useState('');
   const [showPasscode, setShowPasscode] = useState(false);
@@ -18,6 +29,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authStatus, onAuthenti
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const tariffSummary =
+    siteConfig.januaryDue === siteConfig.regularMonthDue
+      ? `Aylık ${formatCurrency(siteConfig.regularMonthDue)}`
+      : `Ocak ${formatCurrency(siteConfig.januaryDue)} · Diğer ${formatCurrency(siteConfig.regularMonthDue)}`;
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,8 +110,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authStatus, onAuthenti
             </span>
           </div>
           <span className="text-xs text-slate-500 whitespace-nowrap shrink-0">
-            <span className="hidden sm:inline">2026 Mali Şeffaflık Portalı</span>
-            <span className="sm:hidden">2026 Portal</span>
+            <span className="hidden sm:inline">{siteConfig.fiscalYear} Mali Şeffaflık Portalı</span>
+            <span className="sm:hidden">{siteConfig.fiscalYear} Portal</span>
           </span>
         </div>
       </header>
@@ -108,25 +124,28 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authStatus, onAuthenti
                 A, B, C, D, E Blokları · 58 Daire
               </p>
               <h1 className="mt-2.5 text-xl sm:text-2xl font-semibold leading-snug text-balance">
-                2026 Mali Durum ve Aidat Takip Portalı
+                {siteConfig.fiscalYear} Mali Durum ve Aidat Takip Portalı
               </h1>
               <p className="mt-3 text-sm text-slate-200 leading-relaxed">
                 Site sakinleri ortak şifre ile giriş yaparak daire bazlı borç, alacak ve aylık gelir-gider dökümünü inceleyebilir. Site yönetimi tahsilat ve harcama kayıtlarını güncelleyip Excel raporu alabilir.
+              </p>
+              <p className="mt-3 text-xs text-teal-100/80 leading-relaxed">
+                {siteConfig.periodNote}
               </p>
             </div>
 
             <div className="mt-6 sm:mt-8 pt-5 border-t border-white/15 space-y-2 text-xs text-slate-300">
               <div className="flex items-center justify-between gap-2">
                 <span>Dönem Kapsamı</span>
-                <span className="font-mono text-white">2026 Yılı</span>
+                <span className="font-mono text-white">{siteConfig.fiscalYear} Yılı</span>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span>Aidat Tarifesi</span>
-                <span className="font-mono text-white text-right">Ocak 300 ₺ · Diğer 400 ₺</span>
+                <span className="font-mono text-white text-right">{tariffSummary}</span>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span>Yıllık Yükümlülük</span>
-                <span className="font-mono text-white">4.700,00 ₺</span>
+                <span className="font-mono text-white">{formatCurrency(siteConfig.annualDue)}</span>
               </div>
             </div>
           </div>
@@ -263,7 +282,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authStatus, onAuthenti
                     ) : (
                       <>
                         <Lock className="w-4 h-4 text-[#0F2D40] shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
-                        <span>Yönetim şifresi ile ödeme ve harcama girebilir, kayıtları düzenleyebilir ve .xlsx raporu indirebilirsiniz.</span>
+                        <span>Yönetim şifresi ile ödeme ve harcama girebilir, tarife düzenleyebilir ve .xlsx raporu indirebilirsiniz.</span>
                       </>
                     )}
                   </div>
@@ -318,7 +337,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authStatus, onAuthenti
       </main>
 
       <footer className="py-4 px-4 text-center text-xs text-slate-500">
-        Orhangazi Gürses Sitesi Yönetimi · 2026 Mali Bilgilendirme Sistemi
+        Orhangazi Gürses Sitesi Yönetimi · {siteConfig.fiscalYear} Mali Bilgilendirme Sistemi
       </footer>
     </div>
   );

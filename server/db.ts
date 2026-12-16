@@ -6,10 +6,19 @@ import {
   OPENING_SITE_BALANCE,
   SEED_MONTHS,
   SEED_UNITS,
+  SEED_VERSION,
 } from './seedData.ts';
 
 export type UnitStatus = 'debt' | 'zero' | 'credit' | 'exempt';
 export type IncomeType = 'aidat' | 'rent' | 'other';
+
+export interface SiteConfig {
+  fiscalYear: number;
+  januaryDue: number;
+  regularMonthDue: number;
+  annualDue: number;
+  periodNote: string;
+}
 
 export interface ComputedUnit {
   id: string;
@@ -20,6 +29,7 @@ export interface ComputedUnit {
   basePaid: number;
   manualPaid: number;
   totalPaid: number;
+  monthlyPayments: number[];
   debt: number;
   status: UnitStatus;
   isExempt: boolean;
@@ -82,6 +92,7 @@ export interface BlockSummary {
 }
 
 export interface ComputedLedger {
+  siteConfig: SiteConfig;
   openingBalance: number;
   bankReconciliationDiff: number;
   summary: {
@@ -141,6 +152,14 @@ interface JsonStoreState {
   authSettings: Record<string, string>;
 }
 
+const DEFAULT_SITE_CONFIG: SiteConfig = {
+  fiscalYear: 2026,
+  januaryDue: 300,
+  regularMonthDue: 400,
+  annualDue: 4700,
+  periodNote: '1 Ocak – 16 Aralık 2026 · Aralık aidat yükümlülüğü tam ay olarak hesaplanmıştır.',
+};
+
 const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
 
 function resolveStorageDir(): string {
@@ -165,7 +184,9 @@ function createInitialJsonState(): JsonStoreState {
     nextExpenseId: 1,
     payments: [],
     expenses: [],
-    authSettings: {},
+    authSettings: {
+      seed_version: SEED_VERSION,
+    },
   };
 }
 
@@ -174,11 +195,10 @@ function readJsonStore(): JsonStoreState {
     try {
       if (fs.existsSync(jsonStorePath)) {
         const raw = fs.readFileSync(jsonStorePath, 'utf8');
-        const parsed = JSON.parse(raw) as JsonStoreState;
-        return parsed;
+        return JSON.parse(raw) as JsonStoreState;
       }
     } catch {
-      // fall through to memory state
+      // fall through
     }
   }
   if (!memoryFallbackState) {
@@ -193,7 +213,7 @@ function writeJsonStore(state: JsonStoreState): void {
     try {
       fs.writeFileSync(jsonStorePath, JSON.stringify(state), 'utf8');
     } catch {
-      // keep in memory if filesystem refuses write
+      // keep in memory
     }
   }
 }
@@ -211,13 +231,11 @@ export function initDatabase(): void {
       fs.mkdirSync(storageDir, { recursive: true });
     }
   } catch {
-    // If directory creation fails, fall back cleanly to in-memory store
     memoryFallbackState = createInitialJsonState();
     initialized = true;
     return;
   }
 
-  // Attempt native SQLite first; fall back seamlessly to JSON file store in serverless runtimes
   try {
     const require = createRequire(import.meta.url);
     const BetterSqlite3 = require('better-sqlite3') as new (filePath: string) => SqliteDatabase;
@@ -276,15 +294,44 @@ export function initDatabase(): void {
       );
     `);
 
-    const unitCountRow = db.prepare('SELECT COUNT(*) as cnt FROM units').get() as { cnt: number };
-    if (unitCountRow.cnt === 0) {
-      const insertUnit = db.prepare(`
+    const seedVersionRow = db
+      .prepare('SELECT value FROM auth_settings WHERE key = ?')
+      .get('seed_version') as { value: string } | undefined;
+
+    if (!seedVersionRow || seedVersionRow.value !== SEED_VERSION) {
+      const upsertUnit = db.prepare(`
         INSERT INTO units (id, block, sort_order, resident_name, opening_balance, annual_due, base_paid, is_exempt)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          block = excluded.block,
+          sort_order = excluded.sort_order,
+          resident_name = excluded.resident_name,
+          opening_balance = excluded.opening_balance,
+          annual_due = excluded.annual_due,
+          base_paid = excluded.base_paid,
+          is_exempt = excluded.is_exempt
       `);
-      const seedUnitsTx = db.transaction(() => {
+
+      const upsertMonth = db.prepare(`
+        INSERT INTO monthly_base (month_index, month_name, base_aidat, base_rent, base_other, details_json)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(month_index) DO UPDATE SET
+          month_name = excluded.month_name,
+          base_aidat = excluded.base_aidat,
+          base_rent = excluded.base_rent,
+          base_other = excluded.base_other,
+          details_json = excluded.details_json
+      `);
+
+      const setSeedVer = db.prepare(`
+        INSERT INTO auth_settings (key, value, updated_at)
+        VALUES ('seed_version', ?, datetime('now'))
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')
+      `);
+
+      const syncSeedTx = db.transaction(() => {
         SEED_UNITS.forEach((u, index) => {
-          insertUnit.run(
+          upsertUnit.run(
             u.id,
             u.block,
             index + 1,
@@ -295,19 +342,8 @@ export function initDatabase(): void {
             u.isExempt ? 1 : 0,
           );
         });
-      });
-      seedUnitsTx();
-    }
-
-    const monthCountRow = db.prepare('SELECT COUNT(*) as cnt FROM monthly_base').get() as { cnt: number };
-    if (monthCountRow.cnt === 0) {
-      const insertMonth = db.prepare(`
-        INSERT INTO monthly_base (month_index, month_name, base_aidat, base_rent, base_other, details_json)
-        VALUES (?, ?, ?, ?, ?, ?)
-      `);
-      const seedMonthsTx = db.transaction(() => {
         SEED_MONTHS.forEach((m) => {
-          insertMonth.run(
+          upsertMonth.run(
             m.monthIndex,
             m.monthName,
             m.baseAidat,
@@ -316,8 +352,9 @@ export function initDatabase(): void {
             JSON.stringify(m.details),
           );
         });
+        setSeedVer.run(SEED_VERSION);
       });
-      seedMonthsTx();
+      syncSeedTx();
     }
 
     sqliteDb = db;
@@ -360,6 +397,62 @@ export function setAuthSetting(key: string, value: string): void {
   const state = readJsonStore();
   state.authSettings[key] = value;
   writeJsonStore(state);
+}
+
+export function getSiteConfig(): SiteConfig {
+  const raw = getAuthSetting('site_config');
+  if (!raw) {
+    return { ...DEFAULT_SITE_CONFIG };
+  }
+  try {
+    const parsed = JSON.parse(raw) as Partial<SiteConfig>;
+    const fiscalYear =
+      typeof parsed.fiscalYear === 'number' && Number.isInteger(parsed.fiscalYear)
+        ? parsed.fiscalYear
+        : DEFAULT_SITE_CONFIG.fiscalYear;
+    const januaryDue =
+      typeof parsed.januaryDue === 'number' && Number.isFinite(parsed.januaryDue) && parsed.januaryDue >= 0
+        ? round2(parsed.januaryDue)
+        : DEFAULT_SITE_CONFIG.januaryDue;
+    const regularMonthDue =
+      typeof parsed.regularMonthDue === 'number' &&
+      Number.isFinite(parsed.regularMonthDue) &&
+      parsed.regularMonthDue >= 0
+        ? round2(parsed.regularMonthDue)
+        : DEFAULT_SITE_CONFIG.regularMonthDue;
+    const annualDue = round2(januaryDue + 11 * regularMonthDue);
+    const periodNote =
+      typeof parsed.periodNote === 'string' && parsed.periodNote.trim().length > 0
+        ? parsed.periodNote.trim()
+        : DEFAULT_SITE_CONFIG.periodNote;
+
+    return {
+      fiscalYear,
+      januaryDue,
+      regularMonthDue,
+      annualDue,
+      periodNote,
+    };
+  } catch {
+    return { ...DEFAULT_SITE_CONFIG };
+  }
+}
+
+export function updateSiteConfig(input: {
+  fiscalYear: number;
+  januaryDue: number;
+  regularMonthDue: number;
+  periodNote: string;
+}): SiteConfig {
+  const next: SiteConfig = {
+    fiscalYear: input.fiscalYear,
+    januaryDue: round2(input.januaryDue),
+    regularMonthDue: round2(input.regularMonthDue),
+    annualDue: round2(input.januaryDue + 11 * input.regularMonthDue),
+    periodNote: input.periodNote.trim(),
+  };
+  setAuthSetting('site_config', JSON.stringify(next));
+  return next;
 }
 
 export function runAuthSetupTransaction<T>(fn: () => T): T {
@@ -497,6 +590,7 @@ export function deleteExpenseById(id: number): boolean {
 
 export function getComputedLedger(): ComputedLedger {
   initDatabase();
+  const siteConfig = getSiteConfig();
 
   let unitRows: Array<{
     id: string;
@@ -619,9 +713,16 @@ export function getComputedLedger(): ComputedLedger {
   monthRows.forEach((m) => monthNameMap.set(m.month_index, m.month_name));
 
   const manualPaidByUnit = new Map<string, number>();
+  const monthlyPaymentsByUnit = new Map<string, number[]>();
+
   for (const p of paymentRows) {
     if (p.income_type === 'aidat' && p.unit_id) {
       manualPaidByUnit.set(p.unit_id, round2((manualPaidByUnit.get(p.unit_id) ?? 0) + p.amount));
+      const arr = monthlyPaymentsByUnit.get(p.unit_id) ?? Array.from({ length: 12 }, () => 0);
+      if (p.month_index >= 0 && p.month_index < 12) {
+        arr[p.month_index] = round2(arr[p.month_index] + p.amount);
+      }
+      monthlyPaymentsByUnit.set(p.unit_id, arr);
     }
   }
 
@@ -629,7 +730,8 @@ export function getComputedLedger(): ComputedLedger {
     const manualPaid = manualPaidByUnit.get(u.id) ?? 0;
     const totalPaid = round2(u.base_paid + manualPaid);
     const isExempt = u.is_exempt === 1 || u.annual_due === 0;
-    const debt = round2(u.annual_due + u.opening_balance - totalPaid);
+    const effectiveAnnualDue = isExempt ? 0 : siteConfig.annualDue;
+    const debt = round2(effectiveAnnualDue + u.opening_balance - totalPaid);
     const status: UnitStatus = isExempt
       ? 'exempt'
       : debt > 0
@@ -643,10 +745,11 @@ export function getComputedLedger(): ComputedLedger {
       block: u.block,
       residentName: u.resident_name,
       openingBalance: round2(u.opening_balance),
-      annualDue: round2(u.annual_due),
+      annualDue: effectiveAnnualDue,
       basePaid: round2(u.base_paid),
       manualPaid,
       totalPaid,
+      monthlyPayments: monthlyPaymentsByUnit.get(u.id) ?? Array.from({ length: 12 }, () => 0),
       debt,
       status,
       isExempt,
@@ -760,6 +863,7 @@ export function getComputedLedger(): ComputedLedger {
   }));
 
   return {
+    siteConfig,
     openingBalance: OPENING_SITE_BALANCE,
     bankReconciliationDiff: BANK_RECONCILIATION_DIFF,
     summary: {

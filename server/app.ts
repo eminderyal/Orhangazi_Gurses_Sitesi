@@ -23,6 +23,7 @@ import {
   insertExpense,
   insertPayment,
   setAuthSetting,
+  updateSiteConfig,
 } from './db.ts';
 import { buildLedgerWorkbookBuffer } from './excelExport.ts';
 
@@ -332,6 +333,52 @@ export function createApiApp(): express.Express {
     res.json({ ok: true, authStatus: getAuthStatus() });
   });
 
+  app.put('/api/settings/site-config', requireAdmin, (req, res) => {
+    const body = req.body as {
+      fiscalYear?: unknown;
+      januaryDue?: unknown;
+      regularMonthDue?: unknown;
+      periodNote?: unknown;
+    };
+
+    const fiscalYear =
+      typeof body.fiscalYear === 'number' ? body.fiscalYear : Number(body.fiscalYear);
+    if (!Number.isInteger(fiscalYear) || fiscalYear < 2020 || fiscalYear > 2099) {
+      res.status(400).json({ error: 'Mali yıl 2020 ile 2099 arasında geçerli bir yıl olmalıdır.' });
+      return;
+    }
+
+    const januaryDue =
+      typeof body.januaryDue === 'number' ? body.januaryDue : Number(body.januaryDue);
+    if (!Number.isFinite(januaryDue) || januaryDue < 0 || januaryDue > 100_000) {
+      res.status(400).json({ error: 'Ocak aidat tutarı geçerli bir sayı olmalıdır.' });
+      return;
+    }
+
+    const regularMonthDue =
+      typeof body.regularMonthDue === 'number' ? body.regularMonthDue : Number(body.regularMonthDue);
+    if (!Number.isFinite(regularMonthDue) || regularMonthDue < 0 || regularMonthDue > 100_000) {
+      res.status(400).json({ error: 'Diğer aylar aidat tutarı geçerli bir sayı olmalıdır.' });
+      return;
+    }
+
+    const periodNote = typeof body.periodNote === 'string' ? body.periodNote.trim().slice(0, 200) : '';
+    const siteConfig = updateSiteConfig({
+      fiscalYear,
+      januaryDue,
+      regularMonthDue,
+      periodNote:
+        periodNote ||
+        `1 Ocak – 31 Aralık ${fiscalYear} · Aylık aidat tarifesi üzerinden hesaplanmıştır.`,
+    });
+
+    res.json({
+      siteConfig,
+      authStatus: getAuthStatus(),
+      ledger: getComputedLedger(),
+    });
+  });
+
   app.get('/api/export/xlsx', requireAdmin, async (_req, res) => {
     try {
       const ledger = getComputedLedger();
@@ -342,7 +389,7 @@ export function createApiApp(): express.Express {
       );
       res.setHeader(
         'Content-Disposition',
-        'attachment; filename="Orhangazi_Gurses_Sitesi_2026_Mali_Rapor.xlsx"',
+        `attachment; filename="Orhangazi_Gurses_Sitesi_${ledger.siteConfig.fiscalYear}_Mali_Rapor.xlsx"`,
       );
       res.setHeader('Cache-Control', 'no-store');
       res.send(buffer);

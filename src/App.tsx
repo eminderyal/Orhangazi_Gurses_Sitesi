@@ -18,7 +18,7 @@ import { DebtsSection } from './components/DebtsSection';
 import { IncomeExpenseSection } from './components/IncomeExpenseSection';
 import { LoginScreen } from './components/LoginScreen';
 import { OverviewSection } from './components/OverviewSection';
-import type { AuthStatus, ComputedLedger, IncomeType, UserRole } from './types';
+import type { AuthStatus, ComputedLedger, IncomeType, SiteConfig, UserRole } from './types';
 
 type TabId = 'overview' | 'debts' | 'income' | 'expense' | 'admin';
 
@@ -55,6 +55,17 @@ export default function App() {
   useEffect(() => {
     fetchAuthStatus();
   }, [fetchAuthStatus]);
+
+  const activeFiscalYear =
+    ledger?.siteConfig.fiscalYear ?? authStatus?.siteConfig?.fiscalYear ?? 2026;
+  const activePeriodNote =
+    ledger?.siteConfig.periodNote ??
+    authStatus?.siteConfig?.periodNote ??
+    'Ocak–16 Aralık dönemi tam kayıt';
+
+  useEffect(() => {
+    document.title = `Orhangazi Gürses Sitesi — ${activeFiscalYear} Mali Yönetim Portalı`;
+  }, [activeFiscalYear]);
 
   const handleLogout = useCallback(() => {
     setToken(null);
@@ -221,7 +232,7 @@ export default function App() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = 'Orhangazi_Gurses_Sitesi_2026_Mali_Rapor.xlsx';
+      link.download = `Orhangazi_Gurses_Sitesi_${activeFiscalYear}_Mali_Rapor.xlsx`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -255,6 +266,42 @@ export default function App() {
     }
     setAdminAuthDetails(data.authStatus);
     return data.authStatus;
+  };
+
+  const handleUpdateSiteConfig = async (payload: {
+    fiscalYear: number;
+    januaryDue: number;
+    regularMonthDue: number;
+    periodNote: string;
+  }) => {
+    if (!token) throw new Error('Oturum bulunamadı.');
+    const res = await fetch('/api/settings/site-config', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    if (res.status === 401) {
+      handleLogout();
+      throw new Error('Oturum süresi doldu.');
+    }
+    const data = (await res.json()) as {
+      siteConfig?: SiteConfig;
+      authStatus?: AuthStatus;
+      ledger?: ComputedLedger;
+      error?: string;
+    };
+    if (!res.ok || !data.siteConfig || !data.ledger) {
+      throw new Error(data.error || 'Mali yıl ve aidat tarifesi güncellenemedi.');
+    }
+    setLedger(data.ledger);
+    if (data.authStatus) {
+      setAuthStatus(data.authStatus);
+      setAdminAuthDetails(data.authStatus);
+    }
+    return data.siteConfig;
   };
 
   if (statusError) {
@@ -338,7 +385,7 @@ export default function App() {
               </span>
             </div>
             <p className="mt-1 text-xs text-slate-500">
-              2026 Mali Portal · {role === 'admin' ? 'Site Yönetimi' : 'Site Sakini'}
+              {activeFiscalYear} Mali Portal · {role === 'admin' ? 'Site Yönetimi' : 'Site Sakini'}
             </p>
           </div>
 
@@ -604,6 +651,7 @@ export default function App() {
                   onDeleteExpense={handleDeleteExpense}
                   onDownloadExcel={handleDownloadExcel}
                   onUpdatePasscodes={handleUpdatePasscodes}
+                  onUpdateSiteConfig={handleUpdateSiteConfig}
                   downloadingExcel={downloadingExcel}
                 />
               )}
@@ -612,8 +660,8 @@ export default function App() {
         </main>
 
         <footer className="no-print px-4 sm:px-6 lg:px-8 py-4 border-t border-slate-200 bg-white text-xs text-slate-500 flex flex-wrap items-center justify-between gap-2">
-          <span>Ocak–14 Haziran dönemi yönetim kayıtlarına ve güncel panel girişlerine dayanır.</span>
-          <span>Orhangazi Gürses Sitesi Yönetimi · 2026</span>
+          <span>{activePeriodNote} ve güncel panel girişlerine dayanır.</span>
+          <span>Orhangazi Gürses Sitesi Yönetimi · {activeFiscalYear}</span>
         </footer>
       </div>
     </div>

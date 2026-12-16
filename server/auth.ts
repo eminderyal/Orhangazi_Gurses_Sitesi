@@ -2,9 +2,11 @@ import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import {
   getAuthSetting,
+  getSiteConfig,
   isEphemeralRuntime,
   runAuthSetupTransaction,
   setAuthSetting,
+  type SiteConfig,
 } from './db.ts';
 
 export type UserRole = 'resident' | 'admin';
@@ -86,6 +88,7 @@ export function getAuthStatus(): {
   adminEnvManaged: boolean;
   residentEnvManaged: boolean;
   ephemeralRuntime: boolean;
+  siteConfig: SiteConfig;
 } {
   const adminEnv = Boolean(process.env.ADMIN_PASSCODE?.trim());
   const residentEnv = Boolean(process.env.RESIDENT_PASSCODE?.trim());
@@ -102,6 +105,7 @@ export function getAuthStatus(): {
     adminEnvManaged: adminEnv,
     residentEnvManaged: residentEnv,
     ephemeralRuntime: isEphemeralRuntime(),
+    siteConfig: getSiteConfig(),
   };
 }
 

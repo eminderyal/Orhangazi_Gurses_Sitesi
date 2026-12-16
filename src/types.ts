@@ -2,6 +2,14 @@ export type UserRole = 'resident' | 'admin';
 export type UnitStatus = 'debt' | 'zero' | 'credit' | 'exempt';
 export type IncomeType = 'aidat' | 'rent' | 'other';
 
+export interface SiteConfig {
+  fiscalYear: number;
+  januaryDue: number;
+  regularMonthDue: number;
+  annualDue: number;
+  periodNote: string;
+}
+
 export interface AuthStatus {
   needsSetup: boolean;
   adminConfigured: boolean;
@@ -9,6 +17,7 @@ export interface AuthStatus {
   adminEnvManaged: boolean;
   residentEnvManaged: boolean;
   ephemeralRuntime?: boolean;
+  siteConfig?: SiteConfig;
 }
 
 export interface ComputedUnit {
@@ -20,6 +29,7 @@ export interface ComputedUnit {
   basePaid: number;
   manualPaid: number;
   totalPaid: number;
+  monthlyPayments: number[];
   debt: number;
   status: UnitStatus;
   isExempt: boolean;
@@ -82,6 +92,7 @@ export interface BlockSummary {
 }
 
 export interface ComputedLedger {
+  siteConfig: SiteConfig;
   openingBalance: number;
   bankReconciliationDiff: number;
   summary: {

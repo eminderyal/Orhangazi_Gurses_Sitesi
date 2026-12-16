@@ -70,19 +70,22 @@ export async function buildLedgerWorkbookBuffer(ledger: ComputedLedger): Promise
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'Orhangazi Gürses Sitesi Yönetimi';
   workbook.created = new Date();
+  const year = ledger.siteConfig.fiscalYear;
 
   // 1. Genel Özet
   const summarySheet = workbook.addWorksheet('Genel Özet');
   summarySheet.columns = [
     { key: 'label', width: 34 },
     { key: 'value', width: 22 },
-    { key: 'note', width: 38 },
+    { key: 'note', width: 42 },
   ];
 
-  const titleRow = summarySheet.addRow(['Orhangazi Gürses Sitesi — 2026 Mali Rapor Özeti']);
+  const titleRow = summarySheet.addRow([`Orhangazi Gürses Sitesi — ${year} Mali Rapor Özeti`]);
   titleRow.font = { bold: true, size: 14, color: { argb: 'FF0F2D40' } };
   summarySheet.mergeCells('A1:C1');
-  summarySheet.addRow([`Rapor Oluşturma Tarihi: ${new Date().toLocaleDateString('tr-TR')}`]);
+  summarySheet.addRow([
+    `Rapor Tarihi: ${new Date().toLocaleDateString('tr-TR')} · Aidat Tarifesi: Ocak ${ledger.siteConfig.januaryDue} ₺, Diğer Aylar ${ledger.siteConfig.regularMonthDue} ₺ (Yıllık ${ledger.siteConfig.annualDue} ₺)`,
+  ]);
   summarySheet.addRow([]);
 
   const kpiHeader = summarySheet.addRow(['Mali Gösterge', 'Tutar (₺)', 'Açıklama']);
@@ -90,11 +93,10 @@ export async function buildLedgerWorkbookBuffer(ledger: ComputedLedger): Promise
   kpiHeader.getCell(2).alignment = { vertical: 'middle', horizontal: 'right' };
 
   const kpiRows: Array<[string, number, string]> = [
-    ['Açılış Bakiyesi (1 Ocak 2026)', ledger.openingBalance, 'Önceki dönemden devreden site kasası'],
-    ['Toplam Gelir (Aidat + Kira + Diğer)', ledger.summary.totalIncome, '2026 yılı tüm tahsilat ve gelirler'],
-    ['Toplam Gider', ledger.summary.totalExpense, '2026 yılı tüm onaylı harcamalar'],
-    ['Defter Kasa Bakiyesi', ledger.summary.cashLedgerBalance, 'Açılış + Net dönem hareketi'],
-    ['Güncel Banka Bakiyesi', ledger.summary.bankBalance, 'Banka mutabakat farkı (+2,80 ₺) dahil'],
+    [`Açılış Bakiyesi (1 Ocak ${year})`, ledger.openingBalance, 'Önceki dönemden devreden site kasası'],
+    ['Toplam Gelir (Aidat + Kira + Diğer)', ledger.summary.totalIncome, `${year} yılı tüm tahsilat ve gelirler`],
+    ['Toplam Gider', ledger.summary.totalExpense, `${year} yılı tüm onaylı harcamalar`],
+    ['Hesaplanan Kasa Bakiyesi', ledger.summary.bankBalance, 'Açılış + Net dönem hareketi'],
     ['Tahsil Edilecek Toplam Aidat', ledger.summary.totalReceivableDebt, 'Borçlu dairelerin toplam kalan borcu'],
     ['Toplam Fazla Ödeme Bakiyesi', ledger.summary.totalOverpaymentCredit, 'Alacaklı dairelerin fazla ödeme toplamı'],
   ];
@@ -161,8 +163,8 @@ export async function buildLedgerWorkbookBuffer(ledger: ComputedLedger): Promise
     'Ad Soyad',
     'Devreden (₺)',
     'Yıllık Aidat (₺)',
-    '15 Aralık Ödenen',
-    'Yeni Tahsilat',
+    '16 Aralık Baz',
+    'Panel Tahsilat',
     'Toplam Ödenen',
     'Kalan Borç / Fazla',
     'Durum',
@@ -209,7 +211,63 @@ export async function buildLedgerWorkbookBuffer(ledger: ComputedLedger): Promise
     uTotal.getCell(idx).alignment = { horizontal: 'right' };
   });
 
-  // 3. Aylık Gelir-Gider
+  // 3. Daire Aylık Ödemeler (Matrix)
+  const matrixSheet = workbook.addWorksheet('Daire Aylık Ödemeler');
+  matrixSheet.columns = [
+    { width: 10 },
+    { width: 26 },
+    { width: 16 },
+    ...Array.from({ length: 12 }, () => ({ width: 13 })),
+    { width: 16 },
+    { width: 16 },
+  ];
+  const monthNames = ledger.months.map((m) => m.monthName);
+  const mxHead = matrixSheet.addRow([
+    'Daire',
+    'Ad Soyad',
+    '16 Aralık Baz',
+    ...monthNames,
+    'Toplam Ödenen',
+    'Kalan Borç',
+  ]);
+  styleHeaderRow(mxHead);
+  for (let i = 3; i <= 17; i++) {
+    mxHead.getCell(i).alignment = { vertical: 'middle', horizontal: 'right' };
+  }
+
+  ledger.units.forEach((u) => {
+    const r = matrixSheet.addRow([
+      u.id,
+      u.residentName,
+      u.basePaid,
+      ...u.monthlyPayments,
+      u.totalPaid,
+      u.isExempt ? 0 : u.debt,
+    ]);
+    for (let i = 3; i <= 17; i++) {
+      r.getCell(i).numFmt = CURRENCY_FMT;
+      r.getCell(i).alignment = { horizontal: 'right' };
+    }
+  });
+
+  const mxMonthTotals = Array.from({ length: 12 }, (_, idx) =>
+    ledger.units.reduce((s, u) => s + (u.monthlyPayments[idx] ?? 0), 0),
+  );
+  const mxTotal = matrixSheet.addRow([
+    'TOPLAM',
+    `${ledger.units.length} Daire`,
+    ledger.units.reduce((s, u) => s + u.basePaid, 0),
+    ...mxMonthTotals,
+    ledger.units.reduce((s, u) => s + u.totalPaid, 0),
+    ledger.units.reduce((s, u) => s + (u.isExempt ? 0 : u.debt), 0),
+  ]);
+  styleTotalRow(mxTotal);
+  for (let i = 3; i <= 17; i++) {
+    mxTotal.getCell(i).numFmt = CURRENCY_FMT;
+    mxTotal.getCell(i).alignment = { horizontal: 'right' };
+  }
+
+  // 4. Aylık Gelir-Gider
   const monthsSheet = workbook.addWorksheet('Aylık Gelir-Gider');
   monthsSheet.columns = [
     { width: 16 },
@@ -269,7 +327,7 @@ export async function buildLedgerWorkbookBuffer(ledger: ComputedLedger): Promise
     mTotal.getCell(idx).alignment = { horizontal: 'right' };
   });
 
-  // 4. Gider Dökümü
+  // 5. Gider Dökümü
   const expensesSheet = workbook.addWorksheet('Gider Dökümü');
   expensesSheet.columns = [
     { width: 14 },
@@ -304,7 +362,7 @@ export async function buildLedgerWorkbookBuffer(ledger: ComputedLedger): Promise
   eTotal.getCell(5).numFmt = CURRENCY_FMT;
   eTotal.getCell(5).alignment = { horizontal: 'right' };
 
-  // 5. Tahsilat Hareketleri
+  // 6. Tahsilat Hareketleri
   const paymentsSheet = workbook.addWorksheet('Tahsilat Hareketleri');
   paymentsSheet.columns = [
     { width: 10 },
@@ -338,7 +396,7 @@ export async function buildLedgerWorkbookBuffer(ledger: ComputedLedger): Promise
       '-',
       '-',
       '-',
-      'Henüz yeni tahsilat hareketi girilmedi (15 Aralık başlangıç verileri aktif).',
+      'Henüz yeni tahsilat hareketi girilmedi (16 Aralık başlangıç verileri aktif).',
       0,
       '-',
       '',

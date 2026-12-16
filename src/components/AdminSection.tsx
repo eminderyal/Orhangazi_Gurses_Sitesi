@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Calendar,
   CheckCircle2,
   FileSpreadsheet,
   KeyRound,
@@ -7,8 +8,9 @@ import {
   Receipt,
   Trash2,
 } from 'lucide-react';
-import type { AuthStatus, ComputedLedger, IncomeType } from '../types';
+import type { AuthStatus, ComputedLedger, IncomeType, SiteConfig } from '../types';
 import { formatCurrency, getIncomeTypeLabel } from '../utils/format';
+import { UnitMonthlyPaymentsMatrix } from './UnitMonthlyPaymentsMatrix';
 
 interface AdminSectionProps {
   ledger: ComputedLedger;
@@ -38,6 +40,12 @@ interface AdminSectionProps {
     newResidentPasscode?: string;
     newAdminPasscode?: string;
   }) => Promise<AuthStatus>;
+  onUpdateSiteConfig: (payload: {
+    fiscalYear: number;
+    januaryDue: number;
+    regularMonthDue: number;
+    periodNote: string;
+  }) => Promise<SiteConfig>;
   downloadingExcel: boolean;
 }
 
@@ -68,6 +76,7 @@ export const AdminSection: React.FC<AdminSectionProps> = ({
   onDeleteExpense,
   onDownloadExcel,
   onUpdatePasscodes,
+  onUpdateSiteConfig,
   downloadingExcel,
 }) => {
   const [incomeType, setIncomeType] = useState<IncomeType>('aidat');
@@ -87,6 +96,13 @@ export const AdminSection: React.FC<AdminSectionProps> = ({
   const [expNote, setExpNote] = useState<string>('');
   const [expBusy, setExpBusy] = useState(false);
   const [expFeedback, setExpFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const [cfgFiscalYear, setCfgFiscalYear] = useState<string>(String(ledger.siteConfig.fiscalYear));
+  const [cfgJanuaryDue, setCfgJanuaryDue] = useState<string>(String(ledger.siteConfig.januaryDue));
+  const [cfgRegularDue, setCfgRegularDue] = useState<string>(String(ledger.siteConfig.regularMonthDue));
+  const [cfgPeriodNote, setCfgPeriodNote] = useState<string>(ledger.siteConfig.periodNote);
+  const [cfgBusy, setCfgBusy] = useState(false);
+  const [cfgFeedback, setCfgFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const [authStatus, setAuthStatus] = useState<AuthStatus | undefined>(initialAuthStatus);
   const [currentAdminPass, setCurrentAdminPass] = useState('');
@@ -110,6 +126,13 @@ export const AdminSection: React.FC<AdminSectionProps> = ({
       setAuthStatus(initialAuthStatus);
     }
   }, [initialAuthStatus]);
+
+  useEffect(() => {
+    setCfgFiscalYear(String(ledger.siteConfig.fiscalYear));
+    setCfgJanuaryDue(String(ledger.siteConfig.januaryDue));
+    setCfgRegularDue(String(ledger.siteConfig.regularMonthDue));
+    setCfgPeriodNote(ledger.siteConfig.periodNote);
+  }, [ledger.siteConfig]);
 
   const selectedUnit = useMemo(
     () => ledger.units.find((u) => u.id === unitId) ?? null,
@@ -233,6 +256,60 @@ export const AdminSection: React.FC<AdminSectionProps> = ({
     }
   };
 
+  const handleSiteConfigSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCfgFeedback(null);
+
+    const fiscalYear = Math.trunc(Number(cfgFiscalYear));
+    const januaryDue = Number(cfgJanuaryDue.replace(',', '.'));
+    const regularMonthDue = Number(cfgRegularDue.replace(',', '.'));
+    const periodNote = cfgPeriodNote.trim();
+
+    if (!Number.isInteger(fiscalYear) || fiscalYear < 2020 || fiscalYear > 2099) {
+      setCfgFeedback({ type: 'err', text: 'Mali yıl 2020 ile 2099 arasında tam sayı olmalıdır.' });
+      return;
+    }
+    if (!Number.isFinite(januaryDue) || januaryDue < 0 || !Number.isFinite(regularMonthDue) || regularMonthDue < 0) {
+      setCfgFeedback({ type: 'err', text: 'Aidat tutarları 0 veya daha büyük geçerli sayılar olmalıdır.' });
+      return;
+    }
+    if (periodNote.length < 3) {
+      setCfgFeedback({ type: 'err', text: 'Lütfen karşılama sayfasında görünecek dönem notunu yazın.' });
+      return;
+    }
+
+    setCfgBusy(true);
+    try {
+      const saved = await onUpdateSiteConfig({
+        fiscalYear,
+        januaryDue,
+        regularMonthDue,
+        periodNote,
+      });
+      setCfgFeedback({
+        type: 'ok',
+        text: `${saved.fiscalYear} mali yılı ve yıllık ${formatCurrency(saved.annualDue)} aidat tarifesi kaydedildi; karşılama sayfası otomatik güncellendi.`,
+      });
+    } catch (err) {
+      setCfgFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Mali yıl ve tarife ayarları kaydedilemedi.',
+      });
+    } finally {
+      setCfgBusy(false);
+    }
+  };
+
+  const previewJanDue = Number(cfgJanuaryDue.replace(',', '.'));
+  const previewRegDue = Number(cfgRegularDue.replace(',', '.'));
+  const previewAnnualDue =
+    Number.isFinite(previewJanDue) && previewJanDue >= 0 && Number.isFinite(previewRegDue) && previewRegDue >= 0
+      ? previewJanDue + previewRegDue * 11
+      : ledger.siteConfig.annualDue;
+
+  const activeMonthDue =
+    payMonth === 0 ? ledger.siteConfig.januaryDue : ledger.siteConfig.regularMonthDue;
+
   return (
     <div className="space-y-5 sm:space-y-6">
       {authStatus?.ephemeralRuntime && (
@@ -247,7 +324,7 @@ export const AdminSection: React.FC<AdminSectionProps> = ({
             Çoklu Sayfa Excel (.xlsx) Raporu
           </h2>
           <p className="mt-1 text-xs text-slate-600 leading-relaxed max-w-2xl">
-            Güncel tüm daire bakiyelerini, aylık gelir-gider tablosunu, harcama kalemlerini ve tahsilat hareketlerini 5 ayrı çalışma sayfası halinde Excel dosyası olarak indirin.
+            Güncel tüm daire bakiyelerini, daire bazında aylık ödemeleri, aylık gelir-gider tablosunu, harcama kalemlerini ve tahsilat hareketlerini 6 ayrı çalışma sayfası halinde Excel dosyası olarak indirin.
           </p>
         </div>
         <button
@@ -324,10 +401,10 @@ export const AdminSection: React.FC<AdminSectionProps> = ({
                 <div className="mt-2 flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() => setPayAmount('400')}
-                    className="min-h-[38px] px-3 py-1.5 text-xs text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
+                    onClick={() => setPayAmount(String(activeMonthDue))}
+                    className="min-h-[38px] px-3 py-1.5 text-xs text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer font-mono tabular-nums"
                   >
-                    400 ₺ (Aylık Aidat)
+                    {formatCurrency(activeMonthDue)} (Aylık Aidat)
                   </button>
                   {selectedUnit && selectedUnit.debt > 0 && (
                     <button
@@ -578,6 +655,11 @@ export const AdminSection: React.FC<AdminSectionProps> = ({
         </section>
       </div>
 
+      <UnitMonthlyPaymentsMatrix
+        ledger={ledger}
+        onQuickAddMonthlyPayment={onAddPayment}
+      />
+
       <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div>
@@ -776,6 +858,118 @@ export const AdminSection: React.FC<AdminSectionProps> = ({
             </div>
           </div>
         )}
+      </section>
+
+      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <div className="flex items-center gap-2 text-[#0F2D40]">
+            <Calendar className="w-5 h-5" aria-hidden="true" />
+            <h2 className="text-base sm:text-lg font-semibold">Mali Yıl ve Aidat Tarifesi</h2>
+          </div>
+          <span className="text-xs font-mono tabular-nums text-teal-800 font-semibold">
+            Hesaplanan Yıllık Aidat: {formatCurrency(previewAnnualDue)}
+          </span>
+        </div>
+        <p className="text-xs text-slate-500 mb-4 leading-relaxed">
+          Burada güncellediğiniz mali yıl, aylık aidat tutarları ve dönem açıklaması hem daire borç hesaplamalarını hem de portal karşılama (giriş) sayfasındaki bilgileri otomatik olarak günceller.
+        </p>
+
+        <form onSubmit={handleSiteConfigSubmit} className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label htmlFor="cfg-fiscal-year" className="block text-xs font-medium text-slate-700 mb-1.5">
+                Mali Yıl
+              </label>
+              <input
+                id="cfg-fiscal-year"
+                type="number"
+                min={2020}
+                max={2099}
+                step={1}
+                inputMode="numeric"
+                value={cfgFiscalYear}
+                onChange={(e) => setCfgFiscalYear(e.target.value)}
+                className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#007A72]"
+                required
+              />
+            </div>
+
+            <div>
+              <label htmlFor="cfg-jan-due" className="block text-xs font-medium text-slate-700 mb-1.5">
+                Ocak Ayı Aidatı (₺)
+              </label>
+              <input
+                id="cfg-jan-due"
+                type="number"
+                min={0}
+                step="0.01"
+                inputMode="decimal"
+                value={cfgJanuaryDue}
+                onChange={(e) => setCfgJanuaryDue(e.target.value)}
+                className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#007A72]"
+                required
+              />
+            </div>
+
+            <div>
+              <label htmlFor="cfg-reg-due" className="block text-xs font-medium text-slate-700 mb-1.5">
+                Şubat–Aralık Aylık Aidat (₺)
+              </label>
+              <input
+                id="cfg-reg-due"
+                type="number"
+                min={0}
+                step="0.01"
+                inputMode="decimal"
+                value={cfgRegularDue}
+                onChange={(e) => setCfgRegularDue(e.target.value)}
+                className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#007A72]"
+                required
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="cfg-period-note" className="block text-xs font-medium text-slate-700 mb-1.5">
+              Karşılama Sayfası Dönem Notu
+            </label>
+            <input
+              id="cfg-period-note"
+              type="text"
+              maxLength={200}
+              value={cfgPeriodNote}
+              onChange={(e) => setCfgPeriodNote(e.target.value)}
+              placeholder="Örn. Ocak–16 Aralık dönemi tam kayıt"
+              className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#007A72]"
+              required
+            />
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex-1">
+              {cfgFeedback && (
+                <div
+                  role="status"
+                  className={`p-2.5 rounded-lg text-xs flex items-center gap-2 ${
+                    cfgFeedback.type === 'ok'
+                      ? 'bg-teal-50 border border-teal-200 text-teal-800'
+                      : 'bg-red-50 border border-red-200 text-red-700'
+                  }`}
+                >
+                  {cfgFeedback.type === 'ok' && <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />}
+                  <span>{cfgFeedback.text}</span>
+                </div>
+              )}
+            </div>
+            <button
+              type="submit"
+              disabled={cfgBusy}
+              className="w-full sm:w-auto min-h-[44px] px-4 py-2 bg-[#007A72] hover:bg-[#00645d] disabled:opacity-60 text-white text-sm font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {cfgBusy ? 'Kaydediliyor...' : 'Yıl ve Tarifeyi Güncelle'}
+            </button>
+          </div>
+        </form>
       </section>
 
       <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
