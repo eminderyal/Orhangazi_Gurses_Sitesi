@@ -1,0 +1,795 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  FileSpreadsheet,
+  KeyRound,
+  PlusCircle,
+  Receipt,
+  Trash2,
+} from 'lucide-react';
+import type { AuthStatus, ComputedLedger, IncomeType } from '../types';
+import { formatCurrency, getIncomeTypeLabel } from '../utils/format';
+
+interface AdminSectionProps {
+  ledger: ComputedLedger;
+  authStatus?: AuthStatus;
+  preselectedUnitId?: string | null;
+  onAddPayment: (payload: {
+    incomeType: IncomeType;
+    unitId: string | null;
+    amount: number;
+    monthIndex: number;
+    entryDate: string;
+    method: string;
+    note: string;
+  }) => Promise<void>;
+  onAddExpense: (payload: {
+    monthIndex: number;
+    title: string;
+    amount: number;
+    entryDate: string;
+    note: string;
+  }) => Promise<void>;
+  onDeletePayment: (id: number) => Promise<void>;
+  onDeleteExpense: (id: number) => Promise<void>;
+  onDownloadExcel: () => Promise<void>;
+  onUpdatePasscodes: (payload: {
+    currentAdminPasscode: string;
+    newResidentPasscode?: string;
+    newAdminPasscode?: string;
+  }) => Promise<AuthStatus>;
+  downloadingExcel: boolean;
+}
+
+const EXPENSE_PRESETS = [
+  'Elektrik Faturaları',
+  'İnternet Faturası',
+  'Asansör Bakım Hizmeti',
+  'Temizlik Hizmeti',
+  'Tesisat / Onarım',
+  'Bahçe Bakımı',
+];
+
+function todayIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export const AdminSection: React.FC<AdminSectionProps> = ({
+  ledger,
+  authStatus: initialAuthStatus,
+  preselectedUnitId,
+  onAddPayment,
+  onAddExpense,
+  onDeletePayment,
+  onDeleteExpense,
+  onDownloadExcel,
+  onUpdatePasscodes,
+  downloadingExcel,
+}) => {
+  // Payment Form State
+  const [incomeType, setIncomeType] = useState<IncomeType>('aidat');
+  const [unitId, setUnitId] = useState<string>(preselectedUnitId || 'A-1');
+  const [payAmount, setPayAmount] = useState<string>('');
+  const [payMonth, setPayMonth] = useState<number>(11);
+  const [payDate, setPayDate] = useState<string>(todayIso());
+  const [payMethod, setPayMethod] = useState<string>('Havale / EFT');
+  const [payNote, setPayNote] = useState<string>('');
+  const [payBusy, setPayBusy] = useState(false);
+  const [payFeedback, setPayFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Expense Form State
+  const [expMonth, setExpMonth] = useState<number>(11);
+  const [expTitle, setExpTitle] = useState<string>('');
+  const [expAmount, setExpAmount] = useState<string>('');
+  const [expDate, setExpDate] = useState<string>(todayIso());
+  const [expNote, setExpNote] = useState<string>('');
+  const [expBusy, setExpBusy] = useState(false);
+  const [expFeedback, setExpFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Passcode Settings State
+  const [authStatus, setAuthStatus] = useState<AuthStatus | undefined>(initialAuthStatus);
+  const [currentAdminPass, setCurrentAdminPass] = useState('');
+  const [newResidentPass, setNewResidentPass] = useState('');
+  const [newAdminPass, setNewAdminPass] = useState('');
+  const [passBusy, setPassBusy] = useState(false);
+  const [passFeedback, setPassFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const [deletingKey, setDeletingKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (preselectedUnitId) {
+      setIncomeType('aidat');
+      setUnitId(preselectedUnitId);
+      setPayFeedback(null);
+    }
+  }, [preselectedUnitId]);
+
+  useEffect(() => {
+    if (initialAuthStatus) {
+      setAuthStatus(initialAuthStatus);
+    }
+  }, [initialAuthStatus]);
+
+  const selectedUnit = useMemo(
+    () => ledger.units.find((u) => u.id === unitId) ?? null,
+    [ledger.units, unitId],
+  );
+
+  const selectableUnits = useMemo(
+    () => ledger.units.filter((u) => !u.isExempt),
+    [ledger.units],
+  );
+
+  const handlePaymentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPayFeedback(null);
+    const parsedAmount = Number(payAmount.replace(',', '.'));
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setPayFeedback({ type: 'err', text: 'Lütfen 0’dan büyük geçerli bir tutar girin.' });
+      return;
+    }
+
+    setPayBusy(true);
+    try {
+      await onAddPayment({
+        incomeType,
+        unitId: incomeType === 'aidat' ? unitId : null,
+        amount: parsedAmount,
+        monthIndex: payMonth,
+        entryDate: payDate,
+        method: payMethod,
+        note: payNote.trim(),
+      });
+      setPayAmount('');
+      setPayNote('');
+      setPayFeedback({
+        type: 'ok',
+        text:
+          incomeType === 'aidat'
+            ? `${unitId} dairesi için ${formatCurrency(parsedAmount)} tahsilat kaydedildi.`
+            : `${getIncomeTypeLabel(incomeType)} olarak ${formatCurrency(parsedAmount)} kaydedildi.`,
+      });
+    } catch (err) {
+      setPayFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Tahsilat kaydedilemedi.',
+      });
+    } finally {
+      setPayBusy(false);
+    }
+  };
+
+  const handleExpenseSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setExpFeedback(null);
+    const parsedAmount = Number(expAmount.replace(',', '.'));
+    if (!expTitle.trim() || expTitle.trim().length < 2) {
+      setExpFeedback({ type: 'err', text: 'Lütfen harcama kalemini yazın.' });
+      return;
+    }
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setExpFeedback({ type: 'err', text: 'Lütfen 0’dan büyük geçerli bir tutar girin.' });
+      return;
+    }
+
+    setExpBusy(true);
+    try {
+      await onAddExpense({
+        monthIndex: expMonth,
+        title: expTitle.trim(),
+        amount: parsedAmount,
+        entryDate: expDate,
+        note: expNote.trim(),
+      });
+      setExpTitle('');
+      setExpAmount('');
+      setExpNote('');
+      setExpFeedback({
+        type: 'ok',
+        text: `${ledger.months[expMonth]?.monthName ?? ''} ayı için ${formatCurrency(parsedAmount)} gider kaydedildi.`,
+      });
+    } catch (err) {
+      setExpFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Harcama kaydedilemedi.',
+      });
+    } finally {
+      setExpBusy(false);
+    }
+  };
+
+  const handlePasscodeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPassFeedback(null);
+    if (!currentAdminPass.trim()) {
+      setPassFeedback({ type: 'err', text: 'Doğrulama için mevcut yönetim şifrenizi yazın.' });
+      return;
+    }
+    if (!newResidentPass.trim() && !newAdminPass.trim()) {
+      setPassFeedback({ type: 'err', text: 'Güncellemek istediğiniz yeni şifreyi girin.' });
+      return;
+    }
+
+    setPassBusy(true);
+    try {
+      const updated = await onUpdatePasscodes({
+        currentAdminPasscode: currentAdminPass.trim(),
+        newResidentPasscode: newResidentPass.trim() || undefined,
+        newAdminPasscode: newAdminPass.trim() || undefined,
+      });
+      setAuthStatus(updated);
+      setCurrentAdminPass('');
+      setNewResidentPass('');
+      setNewAdminPass('');
+      setPassFeedback({ type: 'ok', text: 'Erişim şifreleri başarıyla güncellendi.' });
+    } catch (err) {
+      setPassFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Şifre güncellenemedi.',
+      });
+    } finally {
+      setPassBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900">Çoklu Sayfa Excel (.xlsx) Raporu</h2>
+          <p className="mt-1 text-xs text-slate-600 leading-relaxed max-w-2xl">
+            Güncel tüm daire bakiyelerini, aylık gelir-gider tablosunu, harcama kalemlerini ve yönetim tarafından girilen tahsilat hareketlerini 5 ayrı çalışma sayfası halinde Excel dosyası olarak indirin.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onDownloadExcel}
+          disabled={downloadingExcel}
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#007A72] hover:bg-[#00645d] disabled:opacity-60 text-white text-sm font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+        >
+          <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
+          <span>{downloadingExcel ? 'Excel Hazırlanıyor...' : 'Raporu .xlsx İndir'}</span>
+        </button>
+      </section>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+        <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6">
+          <div className="flex items-center gap-2 text-[#0F2D40] mb-4">
+            <PlusCircle className="w-5 h-5" aria-hidden="true" />
+            <h2 className="text-lg font-semibold">Ödeme / Tahsilat Ekle</h2>
+          </div>
+
+          <form onSubmit={handlePaymentSubmit} className="space-y-4">
+            <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg" role="group" aria-label="Gelir türü">
+              {(
+                [
+                  ['aidat', 'Aidat'],
+                  ['rent', 'Kira Geliri'],
+                  ['other', 'Diğer Gelir'],
+                ] as Array<[IncomeType, string]>
+              ).map(([typeKey, label]) => (
+                <button
+                  key={typeKey}
+                  type="button"
+                  onClick={() => setIncomeType(typeKey)}
+                  className={`py-1.5 px-2 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    incomeType === typeKey
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {incomeType === 'aidat' && (
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label htmlFor="pay-unit" className="text-sm font-medium text-slate-700">
+                    Daire ve Sakin
+                  </label>
+                  {selectedUnit && (
+                    <span
+                      className={`text-xs font-mono tabular-nums ${
+                        selectedUnit.debt > 0 ? 'text-red-700 font-semibold' : 'text-teal-700 font-medium'
+                      }`}
+                    >
+                      Kalan: {formatCurrency(selectedUnit.debt)}
+                    </span>
+                  )}
+                </div>
+                <select
+                  id="pay-unit"
+                  value={unitId}
+                  onChange={(e) => setUnitId(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#007A72]"
+                >
+                  {selectableUnits.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.id} — {u.residentName} ({u.debt > 0 ? `Borç: ${formatCurrency(u.debt)}` : u.debt < 0 ? `Fazla: ${formatCurrency(-u.debt)}` : 'Borçsuz'})
+                    </option>
+                  ))}
+                </select>
+
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPayAmount('400')}
+                    className="px-2.5 py-1 text-xs text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
+                  >
+                    400 ₺ (Aylık Aidat)
+                  </button>
+                  {selectedUnit && selectedUnit.debt > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setPayAmount(String(selectedUnit.debt))}
+                      className="px-2.5 py-1 text-xs text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-md cursor-pointer font-mono tabular-nums"
+                    >
+                      Kalan Borcu Doldur ({formatCurrency(selectedUnit.debt)})
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="pay-amount" className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Tutar (₺)
+                </label>
+                <input
+                  id="pay-amount"
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  value={payAmount}
+                  onChange={(e) => setPayAmount(e.target.value)}
+                  placeholder="Örn. 400"
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#007A72]"
+                  required
+                />
+              </div>
+
+              <div>
+                <label htmlFor="pay-month" className="block text-sm font-medium text-slate-700 mb-1.5">
+                  İşleneceği Ay
+                </label>
+                <select
+                  id="pay-month"
+                  value={payMonth}
+                  onChange={(e) => setPayMonth(Number(e.target.value))}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#007A72]"
+                >
+                  {ledger.months.map((m) => (
+                    <option key={m.monthIndex} value={m.monthIndex}>
+                      {m.monthName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="pay-date" className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Ödeme Tarihi
+                </label>
+                <input
+                  id="pay-date"
+                  type="date"
+                  value={payDate}
+                  onChange={(e) => setPayDate(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#007A72]"
+                  required
+                />
+              </div>
+
+              <div>
+                <label htmlFor="pay-method" className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Ödeme Yöntemi
+                </label>
+                <select
+                  id="pay-method"
+                  value={payMethod}
+                  onChange={(e) => setPayMethod(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#007A72]"
+                >
+                  <option value="Havale / EFT">Havale / EFT</option>
+                  <option value="Nakit">Nakit</option>
+                  <option value="Kredi Kartı">Kredi Kartı</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="pay-note" className="block text-sm font-medium text-slate-700 mb-1.5">
+                Açıklama (isteğe bağlı)
+              </label>
+              <input
+                id="pay-note"
+                type="text"
+                maxLength={200}
+                value={payNote}
+                onChange={(e) => setPayNote(e.target.value)}
+                placeholder="Örn. Aralık ayı aidat ödemesi"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#007A72]"
+              />
+            </div>
+
+            {payFeedback && (
+              <div
+                role="status"
+                className={`p-3 rounded-lg text-xs flex items-center gap-2 ${
+                  payFeedback.type === 'ok'
+                    ? 'bg-teal-50 border border-teal-200 text-teal-800'
+                    : 'bg-red-50 border border-red-200 text-red-700'
+                }`}
+              >
+                {payFeedback.type === 'ok' && <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />}
+                <span>{payFeedback.text}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={payBusy}
+              className="w-full py-2.5 px-4 bg-[#0F2D40] hover:bg-[#163d56] disabled:opacity-60 text-white text-sm font-medium rounded-lg transition-colors cursor-pointer"
+            >
+              {payBusy ? 'Kaydediliyor...' : 'Tahsilatı Kaydet'}
+            </button>
+          </form>
+        </section>
+
+        <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6">
+          <div className="flex items-center gap-2 text-[#0F2D40] mb-4">
+            <Receipt className="w-5 h-5" aria-hidden="true" />
+            <h2 className="text-lg font-semibold">Harcama / Gider Ekle</h2>
+          </div>
+
+          <form onSubmit={handleExpenseSubmit} className="space-y-4">
+            <div>
+              <label htmlFor="exp-title" className="block text-sm font-medium text-slate-700 mb-1.5">
+                Harcama Kalemi
+              </label>
+              <input
+                id="exp-title"
+                type="text"
+                maxLength={120}
+                value={expTitle}
+                onChange={(e) => setExpTitle(e.target.value)}
+                placeholder="Örn. Elektrik Faturaları veya Asansör Onarım"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#007A72]"
+                required
+              />
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {EXPENSE_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setExpTitle(preset)}
+                    className="px-2 py-1 text-xs text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="exp-amount" className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Tutar (₺)
+                </label>
+                <input
+                  id="exp-amount"
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  value={expAmount}
+                  onChange={(e) => setExpAmount(e.target.value)}
+                  placeholder="Örn. 1850.50"
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#007A72]"
+                  required
+                />
+              </div>
+
+              <div>
+                <label htmlFor="exp-month" className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Harcama Ayı
+                </label>
+                <select
+                  id="exp-month"
+                  value={expMonth}
+                  onChange={(e) => setExpMonth(Number(e.target.value))}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#007A72]"
+                >
+                  {ledger.months.map((m) => (
+                    <option key={m.monthIndex} value={m.monthIndex}>
+                      {m.monthName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="exp-date" className="block text-sm font-medium text-slate-700 mb-1.5">
+                Fatura / Harcama Tarihi
+              </label>
+              <input
+                id="exp-date"
+                type="date"
+                value={expDate}
+                onChange={(e) => setExpDate(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#007A72]"
+                required
+              />
+            </div>
+
+            <div>
+              <label htmlFor="exp-note" className="block text-sm font-medium text-slate-700 mb-1.5">
+                Açıklama / Belge No (isteğe bağlı)
+              </label>
+              <input
+                id="exp-note"
+                type="text"
+                maxLength={200}
+                value={expNote}
+                onChange={(e) => setExpNote(e.target.value)}
+                placeholder="Örn. Fatura no veya firma bilgisi"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#007A72]"
+              />
+            </div>
+
+            {expFeedback && (
+              <div
+                role="status"
+                className={`p-3 rounded-lg text-xs flex items-center gap-2 ${
+                  expFeedback.type === 'ok'
+                    ? 'bg-teal-50 border border-teal-200 text-teal-800'
+                    : 'bg-red-50 border border-red-200 text-red-700'
+                }`}
+              >
+                {expFeedback.type === 'ok' && <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />}
+                <span>{expFeedback.text}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={expBusy}
+              className="w-full py-2.5 px-4 bg-[#0F2D40] hover:bg-[#163d56] disabled:opacity-60 text-white text-sm font-medium rounded-lg transition-colors cursor-pointer"
+            >
+              {expBusy ? 'Kaydediliyor...' : 'Harcamayı Kaydet'}
+            </button>
+          </form>
+        </section>
+      </div>
+
+      <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">Son İşlenen Yönetim Kayıtları</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Yönetim paneli üzerinden eklenen tahsilat ve harcamaları buradan inceleyip hatalı olanları silebilirsiniz.
+            </p>
+          </div>
+          <span className="text-xs text-slate-500 font-mono tabular-nums">
+            {ledger.payments.length} tahsilat · {ledger.expenses.length} harcama
+          </span>
+        </div>
+
+        {ledger.payments.length === 0 && ledger.expenses.length === 0 ? (
+          <div className="py-8 text-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-lg">
+            Henüz yönetim panelinden yeni tahsilat veya gider kaydı eklenmedi. Yukarıdaki formları kullanarak ilk kaydınızı oluşturabilirsiniz.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-800 mb-2">Tahsilatlar</h3>
+              {ledger.payments.length === 0 ? (
+                <p className="text-xs text-slate-500 py-4 border border-dashed border-slate-200 rounded-lg text-center">
+                  Yeni tahsilat kaydı yok.
+                </p>
+              ) : (
+                <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                  <table className="w-full text-xs border-collapse whitespace-nowrap">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                        <th className="py-2 px-2.5 text-left">Tarih</th>
+                        <th className="py-2 px-2.5 text-left">Hedef</th>
+                        <th className="py-2 px-2.5 text-right">Tutar</th>
+                        <th className="py-2 px-2.5 text-right">Sil</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {ledger.payments.map((p) => (
+                        <tr key={p.id}>
+                          <td className="py-2 px-2.5 font-mono text-slate-600">{p.entryDate}</td>
+                          <td className="py-2 px-2.5 text-slate-800">
+                            {p.unitId ? `${p.unitId} (${p.residentName})` : getIncomeTypeLabel(p.incomeType)}
+                          </td>
+                          <td className="py-2 px-2.5 text-right font-mono tabular-nums font-medium text-teal-700">
+                            {formatCurrency(p.amount)}
+                          </td>
+                          <td className="py-2 px-2.5 text-right">
+                            <button
+                              type="button"
+                              disabled={deletingKey === `p-${p.id}`}
+                              onClick={async () => {
+                                setDeletingKey(`p-${p.id}`);
+                                try {
+                                  await onDeletePayment(p.id);
+                                } finally {
+                                  setDeletingKey(null);
+                                }
+                              }}
+                              className="text-red-700 hover:text-red-800 cursor-pointer disabled:opacity-50"
+                              aria-label="Tahsilatı sil"
+                            >
+                              <Trash2 className="w-3.5 h-3.5 inline" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <h3 className="text-sm font-semibold text-slate-800 mb-2">Harcamalar</h3>
+              {ledger.expenses.length === 0 ? (
+                <p className="text-xs text-slate-500 py-4 border border-dashed border-slate-200 rounded-lg text-center">
+                  Yeni harcama kaydı yok.
+                </p>
+              ) : (
+                <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                  <table className="w-full text-xs border-collapse whitespace-nowrap">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                        <th className="py-2 px-2.5 text-left">Tarih</th>
+                        <th className="py-2 px-2.5 text-left">Kalem</th>
+                        <th className="py-2 px-2.5 text-right">Tutar</th>
+                        <th className="py-2 px-2.5 text-right">Sil</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {ledger.expenses.map((ex) => (
+                        <tr key={ex.id}>
+                          <td className="py-2 px-2.5 font-mono text-slate-600">{ex.entryDate}</td>
+                          <td className="py-2 px-2.5 text-slate-800 max-w-[200px] truncate">
+                            {ex.monthName} · {ex.title}
+                          </td>
+                          <td className="py-2 px-2.5 text-right font-mono tabular-nums font-medium text-slate-900">
+                            {formatCurrency(ex.amount)}
+                          </td>
+                          <td className="py-2 px-2.5 text-right">
+                            <button
+                              type="button"
+                              disabled={deletingKey === `e-${ex.id}`}
+                              onClick={async () => {
+                                setDeletingKey(`e-${ex.id}`);
+                                try {
+                                  await onDeleteExpense(ex.id);
+                                } finally {
+                                  setDeletingKey(null);
+                                }
+                              }}
+                              className="text-red-700 hover:text-red-800 cursor-pointer disabled:opacity-50"
+                              aria-label="Harcamayı sil"
+                            >
+                              <Trash2 className="w-3.5 h-3.5 inline" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6">
+        <div className="flex items-center gap-2 text-[#0F2D40] mb-2">
+          <KeyRound className="w-5 h-5" aria-hidden="true" />
+          <h2 className="text-lg font-semibold">Portal Erişim Şifrelerini Güncelle</h2>
+        </div>
+        <p className="text-xs text-slate-500 mb-4">
+          Site sakinlerinin ortak giriş şifresini veya yönetim paneli şifresini buradan değiştirebilirsiniz.
+        </p>
+
+        <form onSubmit={handlePasscodeSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+          <div>
+            <label htmlFor="cur-admin-pass" className="block text-xs font-medium text-slate-700 mb-1.5">
+              Mevcut Yönetim Şifresi (Zorunlu)
+            </label>
+            <input
+              id="cur-admin-pass"
+              type="password"
+              value={currentAdminPass}
+              onChange={(e) => setCurrentAdminPass(e.target.value)}
+              placeholder="Mevcut yönetim şifreniz"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#007A72]"
+              autoComplete="current-password"
+              required
+            />
+          </div>
+
+          <div>
+            <label htmlFor="new-resident-pass" className="block text-xs font-medium text-slate-700 mb-1.5">
+              Yeni Site Sakini Ortak Şifresi
+            </label>
+            <input
+              id="new-resident-pass"
+              type="password"
+              disabled={authStatus?.residentEnvManaged}
+              value={newResidentPass}
+              onChange={(e) => setNewResidentPass(e.target.value)}
+              placeholder={
+                authStatus?.residentEnvManaged
+                  ? 'RESIDENT_PASSCODE ile yönetiliyor'
+                  : 'Değiştirmek için yazın (min 4 karakter)'
+              }
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-[#007A72]"
+              autoComplete="new-password"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="new-admin-pass" className="block text-xs font-medium text-slate-700 mb-1.5">
+              Yeni Yönetim Şifresi (isteğe bağlı)
+            </label>
+            <input
+              id="new-admin-pass"
+              type="password"
+              disabled={authStatus?.adminEnvManaged}
+              value={newAdminPass}
+              onChange={(e) => setNewAdminPass(e.target.value)}
+              placeholder={
+                authStatus?.adminEnvManaged
+                  ? 'ADMIN_PASSCODE ile yönetiliyor'
+                  : 'Değiştirmek için yazın (min 6 karakter)'
+              }
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-[#007A72]"
+              autoComplete="new-password"
+            />
+          </div>
+
+          <div className="md:col-span-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex-1">
+              {passFeedback && (
+                <div
+                  role="status"
+                  className={`p-2.5 rounded-lg text-xs ${
+                    passFeedback.type === 'ok'
+                      ? 'bg-teal-50 border border-teal-200 text-teal-800'
+                      : 'bg-red-50 border border-red-200 text-red-700'
+                  }`}
+                >
+                  {passFeedback.text}
+                </div>
+              )}
+            </div>
+            <button
+              type="submit"
+              disabled={passBusy}
+              className="px-4 py-2 bg-[#0F2D40] hover:bg-[#163d56] disabled:opacity-60 text-white text-sm font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {passBusy ? 'Güncelleniyor...' : 'Şifreleri Güncelle'}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+};

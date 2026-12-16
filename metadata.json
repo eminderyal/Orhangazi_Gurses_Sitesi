@@ -1,0 +1,6 @@
+{
+  "name": "Orhangazi Gürses Sitesi — 2026 Mali Portal",
+  "description": "Orhangazi Gürses Sitesi 2026 mali durum şeffaflık raporu ve yönetim paneli.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
